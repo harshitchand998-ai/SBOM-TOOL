@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sign Up &amp; Sign In — Agentic SBOM Console</title>
+  <meta name="description" content="Sign up or sign in with your email and password to access the CycloneDX 1.7 SBOM scanning dashboard and scan history.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif&family=Onest:wght@400..600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/theme.css">
+</head>
+<body>
+
+  <main class="login-shell">
+    <canvas id="loginCanvas" class="hero-canvas"></canvas>
+    <div class="hero-scrim"></div>
+
+    <div style="position:relative; z-index:2; width:100%; max-width:450px; display:flex; flex-direction:column; gap:14px; align-items:center;">
+
+      <section class="login-card" aria-labelledby="authHeading">
+        <div class="eyebrow-row" style="margin-bottom:12px;">
+          <span class="hanko-seal">鍵</span>
+          <div>
+            <div class="eyebrow-label">CYCLONEDX 1.7 · WORKSPACE ACCESS</div>
+            <h1 id="authHeading" style="margin:2px 0 0; font-family:var(--serif); font-size:32px; line-height:1; color:var(--ink-strong);">
+              Create Security Account
+            </h1>
+          </div>
+        </div>
+
+        <p id="authSubtitle" style="margin:0 0 16px; font-size:13.5px; color:var(--ink-soft);">
+          Sign up with your email and password to launch the <span class="brush-underline">SBOM Scan Dashboard</span> and track scan history.
+        </p>
+
+        <!-- Sign Up / Sign In Switcher -->
+        <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" class="auth-tab active" id="tabSignUp" role="tab" aria-selected="true" onclick="switchAuthMode('signup')">Sign Up</button>
+          <button type="button" class="auth-tab" id="tabSignIn" role="tab" aria-selected="false" onclick="switchAuthMode('signin')">Sign In</button>
+        </div>
+
+        <div class="auth-alert" id="authError" role="alert"></div>
+
+        <!-- Sign Up Form -->
+        <form id="signUpForm" onsubmit="handleSignUp(event)">
+          <div class="form-field">
+            <label class="form-label" for="signupName">Full Name</label>
+            <input type="text" id="signupName" class="input-field" placeholder="e.g. Harshit Chand" required>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="signupEmail">Email Address</label>
+            <input type="email" id="signupEmail" class="input-field" placeholder="you@company.com" required>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="signupPass">Password (min 6 chars)</label>
+            <input type="password" id="signupPass" class="input-field" placeholder="Create a strong password" minlength="6" required>
+          </div>
+
+          <div class="form-field" style="margin-bottom:18px;">
+            <label class="form-label" for="signupConfirm">Confirm Password</label>
+            <input type="password" id="signupConfirm" class="input-field" placeholder="Re-enter password" minlength="6" required>
+          </div>
+
+          <button type="submit" class="btn btn-vermillion" style="width:100%;">
+            Sign Up &amp; Open Dashboard →
+          </button>
+        </form>
+
+        <!-- Sign In Form -->
+        <form id="signInForm" style="display:none;" onsubmit="handleSignIn(event)">
+          <div class="form-field">
+            <label class="form-label" for="signinEmail">Email Address</label>
+            <input type="email" id="signinEmail" class="input-field" placeholder="you@company.com" required>
+          </div>
+
+          <div class="form-field" style="margin-bottom:16px;">
+            <label class="form-label" for="signinPass">Password</label>
+            <input type="password" id="signinPass" class="input-field" placeholder="Enter your password" required>
+          </div>
+
+          <button type="submit" class="btn btn-dark" style="width:100%;">
+            Sign In &amp; Open Dashboard →
+          </button>
+        </form>
+
+        <div class="paper-card-inset" style="margin-top:16px; display:flex; align-items:center; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:11px; color:var(--ink-mute);">
+          <span>■ Local zero-trust session</span>
+          <a href="index.html" style="color:var(--ink-strong); text-decoration:none;">← Back to Landing</a>
+        </div>
+      </section>
+
+      <div class="sky-switcher" role="group" aria-label="Backdrop Sky Lighting">
+        <button type="button" class="sky-btn" data-sky="morning">Morning</button>
+        <button type="button" class="sky-btn" data-sky="day">Day</button>
+        <button type="button" class="sky-btn active" data-sky="sunset">Sunset</button>
+        <button type="button" class="sky-btn" data-sky="night">Night</button>
+      </div>
+
+    </div>
+  </main>
+
+  <script src="assets/scene.js"></script>
+  <script>
+    const ACCOUNTS_KEY = 'sbom_accounts_v1';
+    const SESSION_KEY = 'sbom_auth_session_v1';
+
+    function loadAccounts() {
+      try {
+        return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}');
+      } catch {
+        return {};
+      }
+    }
+
+    function saveAccounts(accounts) {
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+    }
+
+    function showAuthError(msg) {
+      const box = document.getElementById('authError');
+      if (!box) return;
+      if (!msg) {
+        box.textContent = '';
+        box.classList.remove('show');
+      } else {
+        box.textContent = msg;
+        box.classList.add('show');
+      }
+    }
+
+    function switchAuthMode(mode) {
+      showAuthError('');
+      const isSignup = mode !== 'signin';
+      document.getElementById('signUpForm').style.display = isSignup ? 'block' : 'none';
+      document.getElementById('signInForm').style.display = isSignup ? 'none' : 'block';
+      document.getElementById('tabSignUp').classList.toggle('active', isSignup);
+      document.getElementById('tabSignIn').classList.toggle('active', !isSignup);
+      document.getElementById('tabSignUp').setAttribute('aria-selected', String(isSignup));
+      document.getElementById('tabSignIn').setAttribute('aria-selected', String(!isSignup));
+      document.getElementById('authHeading').textContent = isSignup ? 'Create Security Account' : 'Welcome Back';
+      document.getElementById('authSubtitle').innerHTML = isSignup
+        ? 'Sign up with your email and password to launch the <span class="brush-underline">SBOM Scan Dashboard</span> and track scan history.'
+        : 'Sign in with your registered email and password to view <span class="brush-underline">older scans</span> or run a new folder scan.';
+    }
+
+    function startSessionAndRedirect(user) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({
+        name: user.name,
+        email: user.email,
+        signedInAt: new Date().toISOString()
+      }));
+      localStorage.setItem('sbom_user_email', user.email);
+      window.location.href = 'dashboard.html';
+    }
+
+    function handleSignUp(e) {
+      e.preventDefault();
+      showAuthError('');
+
+      const name = document.getElementById('signupName').value.trim();
+      const email = document.getElementById('signupEmail').value.trim().toLowerCase();
+      const pass = document.getElementById('signupPass').value;
+      const confirm = document.getElementById('signupConfirm').value;
+
+      if (!name || !email) {
+        showAuthError('Please enter your name and email address.');
+        return;
+      }
+      if (pass.length < 6) {
+        showAuthError('Password must be at least 6 characters long.');
+        return;
+      }
+      if (pass !== confirm) {
+        showAuthError('Passwords do not match. Please verify.');
+        return;
+      }
+
+      const accounts = loadAccounts();
+      accounts[email] = {
+        name,
+        email,
+        password: pass,
+        createdAt: new Date().toISOString()
+      };
+      saveAccounts(accounts);
+      startSessionAndRedirect(accounts[email]);
+    }
+
+    function handleSignIn(e) {
+      e.preventDefault();
+      showAuthError('');
+
+      const email = document.getElementById('signinEmail').value.trim().toLowerCase();
+      const pass = document.getElementById('signinPass').value;
+      const accounts = loadAccounts();
+      const found = accounts[email];
+
+      if (!found || found.password !== pass) {
+        showAuthError('Invalid email or password. If you are new, switch to Sign Up first.');
+        return;
+      }
+
+      startSessionAndRedirect(found);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      let loginSky = null;
+      if (window.AgenticScene) {
+        loginSky = window.AgenticScene.initPixelHorizon('loginCanvas');
+      }
+
+      const mode = new URLSearchParams(window.location.search).get('mode');
+      if (mode === 'signin') switchAuthMode('signin');
+
+      document.querySelectorAll('.sky-btn[data-sky]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.sky-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          if (loginSky) loginSky.setMode(btn.dataset.sky);
+        });
+      });
+    });
+  </script>
+</body>
+</html>

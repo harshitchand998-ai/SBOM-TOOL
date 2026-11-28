@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>npm-sbom-tool — CycloneDX 1.7 SBOM &amp; OSV Security Engine</title>
+  <meta name="description" content="Zero-runtime-bloat Node.js SBOM generator, CycloneDX 1.7 validator, OSV vulnerability auditor, and supply-chain anomaly detector.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif&family=Onest:wght@400..600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/theme.css">
+</head>
+<body>
+
+  <!-- Brief Sumi-e Ensō Preloader -->
+  <div class="enso-loader" id="ensoLoader" aria-hidden="true">
+    <div class="enso-mark">
+      <svg class="enso-ring" viewBox="0 0 96 96">
+        <circle cx="48" cy="48" r="38" fill="none" stroke="rgba(38,35,35,0.12)" stroke-width="5" />
+        <path d="M48 10 A38 38 0 1 1 16 68" fill="none" stroke="rgba(38,35,35,0.82)" stroke-width="5" stroke-linecap="square" />
+      </svg>
+      <span class="enso-seal-center">監</span>
+    </div>
+    <div class="enso-brand">npm-sbom-tool</div>
+    <p class="enso-status"><span>Grinding the ink</span> <b id="ensoPct">50%</b></p>
+  </div>
+
+  <!-- Hero Landing Horizon (No Fixed Navbar) -->
+  <section class="hero" aria-label="SBOM Tool Hero">
+    <canvas id="heroCanvas" class="hero-canvas"></canvas>
+    <div class="hero-scrim"></div>
+
+    <div class="wrap">
+      <!-- Inline Editorial Masthead inside Hero (Not a fixed Navbar) -->
+      <div class="hero-masthead">
+        <div class="brand">
+          <span class="brand-mark">監</span>
+          <span class="brand-word">npm-sbom-tool</span>
+          <span class="brand-sub">CycloneDX 1.7 · Node &gt;= 18</span>
+        </div>
+
+        <div class="hero-masthead-actions">
+          <a href="#about-project" class="btn btn-glass btn-sm">About Project</a>
+          <a href="#docs" class="btn btn-glass btn-sm">Docs</a>
+          <a href="#faq" class="btn btn-glass btn-sm">FAQ</a>
+          <a href="about.html" class="btn btn-glass btn-sm">About Us (3 Builders)</a>
+          <a href="login.html" class="btn btn-light btn-sm" id="heroAuthBtn">Sign Up / Sign In</a>
+        </div>
+      </div>
+
+      <div class="hero-inner">
+        <div>
+          <div class="hero-eyebrow">
+            <span class="dot"></span>
+            <span id="heroRepoBadge">CycloneDX 1.7 · OSV.dev Integration · SHA-512 Verification</span>
+          </div>
+          <h1 class="hero-title">
+            Supply chain telemetry with the <em>calm precision</em> of ink.
+          </h1>
+          <p class="hero-lede">
+            An open-source Node.js engine and CLI that resolves npm lockfiles into validated CycloneDX 1.7 Software Bill of Materials, detects live OSV vulnerabilities, flags graph anomalies, and compares releases deterministically.
+          </p>
+        <div class="hero-actions">
+            <a href="login.html?mode=signup" class="btn btn-light" id="heroStartBtn">Sign Up &amp; Scan Folder →</a>
+            <a href="#showcase" class="btn btn-glass">Explore Pipeline</a>
+            <a href="#docs" class="btn btn-glass">Read Documentation</a>
+          </div>
+        </div>
+
+        <div class="hero-telemetry">
+          <div class="task-pill-stack" id="heroTaskStack">
+            <div class="task-pill"><span class="task-dot ok"></span><span class="meta">Specification</span><span class="val">CycloneDX 1.7 + Ajv</span></div>
+            <div class="task-pill"><span class="task-dot ok"></span><span class="meta">Advisories</span><span class="val">Live OSV.dev Batch API</span></div>
+            <div class="task-pill"><span class="task-dot ok"></span><span class="meta">Test suite</span><span class="val">540+ native node:test</span></div>
+          </div>
+
+          <div class="hero-terminal">
+            <div class="hero-term-bar">
+              <div class="term-dots"><span></span><span></span><span></span></div>
+              <span>npm-sbom-tool · engine CLI</span>
+            </div>
+            <div class="hero-term-body" id="heroTerminalBody">
+              <div class="term-row"><span class="term-key">scan</span><span class="term-val">Resolve manifests &amp; lockfiles</span></div>
+              <div class="term-row"><span class="term-key">sbom</span><span class="term-val">Emit validated CycloneDX 1.7</span></div>
+              <div class="term-row"><span class="term-key">audit</span><span class="term-val">OSV ranges &amp; graph anomalies</span></div>
+              <div class="term-row"><span class="term-key">compare</span><span class="term-val green">Release-to-release deltas</span></div>
+              <div class="term-row"><span class="term-key">runtime</span><span class="term-val green">Node.js &gt;= 18 · MIT License</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sky-bar">
+        <div class="sky-switcher" role="group" aria-label="Sky Lighting Mode">
+          <button type="button" class="sky-btn" data-sky="morning">Morning</button>
+          <button type="button" class="sky-btn" data-sky="day">Day</button>
+          <button type="button" class="sky-btn active" data-sky="sunset">Sunset</button>
+          <button type="button" class="sky-btn" data-sky="night">Night</button>
+        </div>
+
+        <a href="login.html?mode=signup" class="drop-hint" id="heroBarCta" style="text-decoration:none;">
+          <span>⊕ Sign up to upload project folders &amp; view your scan history →</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Deckle-Edge Torn Paper Seam -->
+  <div class="hero-seam" aria-hidden="true"></div>
+
+  <!-- Main Editorial Washi Paper Flow -->
+  <main>
+
+    <!-- Band 1: Spec Chips + About Our Project -->
+    <section class="landing-band no-border" id="about-project">
+      <div class="wrap">
+        <div class="spec-strip">
+          <div class="spec-chip"><strong>CycloneDX 1.7</strong><span>Schema Validated</span></div>
+          <div class="spec-chip"><strong>OSV.dev API</strong><span>Real-Time Batch</span></div>
+          <div class="spec-chip"><strong>MIT Licensed</strong><span>Node.js &gt;= 18</span></div>
+          <div class="spec-chip"><strong>3 Builders</strong><span>540+ Tests Passing</span></div>
+        </div>
+
+        <div class="section-head" style="margin-top:34px;">
+          <div>
+            <div class="eyebrow-row">
+              <span class="hanko-seal">業</span>
+              <span class="eyebrow-label">01 — ABOUT OUR PROJECT</span>
+            </div>
+            <h2 class="view-heading">About <span class="brush-underline">npm-sbom-tool</span></h2>
+            <p class="view-sub">Built from the ground up to give engineering and DevSecOps teams deterministic SBOM generation, cryptographic integrity verification, and accurate CVE triage without heavy toolchain bloat.</p>
+          </div>
+
+          <a href="about.html" class="btn btn-dark btn-sm">Meet the 3 People Who Built This →</a>
+
+          <svg class="enso-bg-ornament" viewBox="0 0 150 150" aria-hidden="true">
+            <path d="M75 14 A61 61 0 1 1 25 110" fill="none" stroke="#262323" stroke-width="10" stroke-linecap="square" />
+          </svg>
+        </div>
+
+        <div class="story-grid">
+          <div class="paper-card" style="padding:24px;">
+            <div class="eyebrow-label" style="margin-bottom:8px;">WHY WE BUILT IT</div>
+            <h3 style="margin:0 0 12px; font-family:var(--serif); font-size:30px; line-height:1.1; color:var(--ink-strong);">
+              Lockfile truth, structured for compliance and security review.
+            </h3>
+            <p style="margin:0 0 14px; font-size:14px; line-height:1.6; color:var(--ink-soft);">
+              Modern npm applications pull hundreds of transitive dependencies where a single nested package can expose an entire service. <strong>npm-sbom-tool</strong> parses <code>package.json</code> and <code>package-lock.json</code> (v2 &amp; v3) deterministically to emit RFC-4122 CycloneDX 1.7 documents with verified Package URLs (PURLs), dependency edges, and SHA-512 hashes.
+            </p>
+            <p style="margin:0 0 18px; font-size:14px; line-height:1.6; color:var(--ink-soft);">
+              Beyond raw inventory, the engine queries OSV.dev batch endpoints, evaluates SemVer affected ranges accurately without false positives, inspects structural graph anomalies, and computes release-to-release upgrade deltas—available both as a standalone CLI (<code>scan</code>, <code>sbom</code>, <code>audit</code>) and a clean programmatic Node.js engine.
+            </p>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <a href="#docs" class="btn btn-paper btn-sm">View CLI &amp; API Docs</a>
+              <a href="about.html" class="btn btn-vermillion btn-sm">About Us · 3 Contributors →</a>
+            </div>
+          </div>
+
+          <div class="pillar-grid">
+            <article class="pillar-card">
+              <div class="pillar-num">PILLAR 01</div>
+              <h4 class="pillar-title">Lockfile &amp; Workspace Discovery</h4>
+              <p class="pillar-desc">Resolves direct, transitive, optional, and first-party monorepo workspace packages cleanly while rejecting broken or v1 lockfiles explicitly.</p>
+            </article>
+            <article class="pillar-card">
+              <div class="pillar-num">PILLAR 02</div>
+              <h4 class="pillar-title">Strict CycloneDX 1.7 Validation</h4>
+              <p class="pillar-desc">Validates BOM format, serialNumber UUIDs, component metadata, PURLs, hashes, and dependency references with Ajv schema checks.</p>
+            </article>
+            <article class="pillar-card">
+              <div class="pillar-num">PILLAR 03</div>
+              <h4 class="pillar-title">OSV Advisory &amp; CVSS Engine</h4>
+              <p class="pillar-desc">Batches OSV API queries with graceful timeout/error handling, accurate SemVer range matching, fixed versions, and CVSS classification.</p>
+            </article>
+            <article class="pillar-card">
+              <div class="pillar-num">PILLAR 04</div>
+              <h4 class="pillar-title">Anomalies &amp; Release Diffing</h4>
+              <p class="pillar-desc">Flags hoisted implicit edges or missing PURL qualifiers and generates multi-file executive &amp; JSON comparison reports across versions.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Band 2: Interactive Pipeline Architecture -->
+    <section class="landing-band" id="showcase">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow-row">
+              <span class="hanko-seal">監</span>
+              <span class="eyebrow-label">02 — ENGINE PIPELINE ARCHITECTURE</span>
+            </div>
+            <h2 class="view-heading">How the engine <span class="brush-underline">processes your repository</span></h2>
+            <p class="view-sub">Every scan progresses through four deterministic, schema-checked stages. Sign up to upload a project folder in the browser dashboard and keep your own scan history.</p>
+          </div>
+
+          <a href="login.html?mode=signup" class="btn btn-vermillion btn-sm" id="pipelineStartBtn">Sign Up &amp; Start Scanning →</a>
+        </div>
+
+        <!-- Agentic 4-Chapter Interactive Selector -->
+        <div class="chapter-grid">
+          <div class="chapter-list" id="chapterList">
+            <button type="button" class="chapter-btn active" data-chapter="scan">
+              <div class="chapter-btn-row"><span>1.0 — Project Scanner &amp; Lockfile Resolution</span><span>−</span></div>
+              <div class="chapter-btn-body">Discovers <code>package.json</code>, <code>package-lock.json</code> (v2/v3), and npm workspace packages, building a deterministic DAG with SHA-512 integrity digests.</div>
+            </button>
+            <button type="button" class="chapter-btn" data-chapter="cyclonedx">
+              <div class="chapter-btn-row"><span>2.0 — CycloneDX 1.7 Generation &amp; Validation</span><span>+</span></div>
+              <div class="chapter-btn-body">Constructs complete BOM payloads with RFC-4122 serial numbers, PURLs, component hashes, and dependency references verified against CycloneDX 1.7 schema rules.</div>
+            </button>
+            <button type="button" class="chapter-btn" data-chapter="osv">
+              <div class="chapter-btn-row"><span>3.0 — OSV Vulnerability Matching &amp; Severity</span><span>+</span></div>
+              <div class="chapter-btn-body">Queries OSV.dev, matches installed versions against SemVer ranges, extracts fixed remediation versions, and tracks dependency reachability chains.</div>
+            </button>
+            <button type="button" class="chapter-btn" data-chapter="delta">
+              <div class="chapter-btn-row"><span>4.0 — Anomaly Audit &amp; Release Comparison</span><span>+</span></div>
+              <div class="chapter-btn-body">Detects PURL/hoisting discrepancies and compares baseline vs. current SBOM inventories to highlight added, removed, and security-patched dependencies.</div>
+            </button>
+          </div>
+
+          <!-- Architectural Flow Summary Card beside Chapters -->
+          <div class="obsidian-panel" style="height:100%;">
+            <div class="obsidian-head">
+              <span>● PIPELINE STAGES · DETERMINISTIC EXECUTION</span>
+              <span style="color:#8ee07b;">src/engine/index.js</span>
+            </div>
+            <div class="obsidian-body" style="justify-content:center;">
+              <div class="obs-item clean">
+                <div class="obs-item-top"><span class="obs-id">STAGE 01 · PARSE &amp; DISCOVER</span><span class="pill pill-clean">LOCKFILE v2/v3</span></div>
+                <div class="obs-summary">Builds workspace-aware dependency trees and rejects unsupported lockfile v1, Yarn, or pnpm formats safely.</div>
+              </div>
+              <div class="obs-item medium">
+                <div class="obs-item-top"><span class="obs-id">STAGE 02 · CYCLONEDX 1.7 + AJV</span><span class="pill pill-med">RFC-4122</span></div>
+                <div class="obs-summary">Emits validated component PURLs, SHA-512 integrity digests, and unbroken BOM dependency references.</div>
+              </div>
+              <div class="obs-item">
+                <div class="obs-item-top"><span class="obs-id">STAGE 03 · OSV BATCH &amp; ANOMALIES</span><span class="pill pill-crit">CVSS + SEMVER</span></div>
+                <div class="obs-summary">Matches affected version bounds, extracts fixed targets, and compiles multi-file release comparison reports.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Band 3: Documentation Section -->
+    <section class="landing-band" id="docs">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow-row">
+              <span class="hanko-seal">書</span>
+              <span class="eyebrow-label">03 — DOCUMENTATION</span>
+            </div>
+            <h2 class="view-heading">CLI &amp; Engine <span class="brush-underline">Documentation</span></h2>
+            <p class="view-sub">Everything needed to install <code>npm-sbom-tool</code>, generate validated CycloneDX 1.7 artifacts, run OSV audits in CI/CD, or embed the engine directly in Node.js.</p>
+          </div>
+        </div>
+
+        <div class="docs-shell">
+          <div class="docs-nav" id="docsNav" role="tablist" aria-label="Documentation Sections">
+            <button type="button" class="docs-tab active" data-doc="install"><span>01 · Installation</span><span>→</span></button>
+            <button type="button" class="docs-tab" data-doc="cli"><span>02 · CLI Commands</span><span>→</span></button>
+            <button type="button" class="docs-tab" data-doc="api"><span>03 · Programmatic API</span><span>→</span></button>
+            <button type="button" class="docs-tab" data-doc="codes"><span>04 · Exit Codes &amp; Limits</span><span>→</span></button>
+          </div>
+
+          <div class="docs-card" id="docsContent">
+            <!-- Dynamically updated by app.js -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Band 4: FAQ Section (At the Ending before Footer) -->
+    <section class="landing-band" id="faq">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow-row">
+              <span class="hanko-seal">問</span>
+              <span class="eyebrow-label">04 — FREQUENTLY ASKED QUESTIONS</span>
+            </div>
+            <h2 class="view-heading">Frequently asked <span class="brush-underline">questions</span></h2>
+            <p class="view-sub">Answers covering supported lockfiles, CycloneDX 1.7 schema guarantees, OSV network resilience, and local privacy.</p>
+          </div>
+        </div>
+
+        <div class="faq-stack" id="faqStack">
+          <div class="faq-item open">
+            <button type="button" class="faq-trigger">
+              <span>Which package managers and lockfile versions are supported?</span>
+              <span class="faq-icon">−</span>
+            </button>
+            <div class="faq-panel">
+              <code>npm-sbom-tool</code> targets npm projects using <code>package.json</code> alongside <code>package-lock.json</code> v2 or v3 (including npm workspaces). Projects without a lockfile return a partial component discovery result with <code>bom: null</code>, while legacy lockfile v1, Yarn, and pnpm repositories are cleanly flagged with structured errors (<code>UNSUPPORTED_LOCKFILE_VERSION</code> / <code>UNSUPPORTED_PACKAGE_MANAGER</code>).
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger">
+              <span>How does CycloneDX 1.7 validation ensure output integrity?</span>
+              <span class="faq-icon">+</span>
+            </button>
+            <div class="faq-panel">
+              Every generated SBOM is checked against CycloneDX 1.7 rules covering <code>bomFormat</code>, <code>specVersion</code>, RFC-4122 <code>serialNumber</code>, component metadata, valid Package URLs (PURLs), available integrity hashes, and referential consistency across every dependency edge. Invalid or broken manifests are caught explicitly instead of silently emitting corrupt JSON.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger">
+              <span>What happens if api.osv.dev is unreachable or times out?</span>
+              <span class="faq-icon">+</span>
+            </button>
+            <div class="faq-panel">
+              Vulnerability scanning uses resilient batch queries against <code>https://api.osv.dev</code>. If the network is offline, times out, or returns an unexpected response, the engine records explicit vulnerability query errors in the audit payload rather than crashing the workflow or falsely reporting zero vulnerabilities.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger">
+              <span>Does this frontend transmit my SBOM or credentials externally?</span>
+              <span class="faq-icon">+</span>
+            </button>
+            <div class="faq-panel">
+              No. This landing console operates in zero-trust client-side mode. Sample projects and uploaded <code>.cdx.json</code> files are inspected purely inside your browser memory, and local login state is stored only in your browser's <code>localStorage</code>.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button type="button" class="faq-trigger">
+              <span>Who built npm-sbom-tool and what license does it use?</span>
+              <span class="faq-icon">+</span>
+            </button>
+            <div class="faq-panel">
+              <code>npm-sbom-tool</code> is MIT-licensed and built by <strong>Nithyaraj Mudhaliyar</strong> (Author &amp; Maintainer), <strong>Harshit Chand</strong>, and <strong>Pankaj Kumar</strong>. Visit our <a href="about.html" style="color:var(--vermillion); font-weight:500;">About Us page</a> to meet the three builders and see each member's contributions.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Night-Sky Pixel Horizon Footer -->
+  <footer class="night-footer">
+    <div class="night-seam" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <div class="footer-brand">
+            <span class="brand-mark">監</span>
+            <span class="brand-word" style="color:#ffffff;">npm-sbom-tool</span>
+          </div>
+          <p style="margin:0 0 14px; max-width:360px; font-size:13.5px; color:var(--dm); line-height:1.55;">
+            Open-source Node.js CycloneDX 1.7 SBOM generator, OSV vulnerability auditor, and supply-chain anomaly engine.
+          </p>
+          <a href="about.html" class="btn btn-glass btn-sm">Meet the 3 Builders →</a>
+        </div>
+
+        <div>
+          <h3 class="footer-col-title">Landing Sections</h3>
+          <ul class="footer-links">
+            <li><a href="#about-project">About Our Project</a></li>
+            <li><a href="#showcase">Pipeline Architecture</a></li>
+            <li><a href="#docs">CLI &amp; Engine Docs</a></li>
+            <li><a href="#faq">Frequently Asked Questions</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-col-title">Pages &amp; Access</h3>
+          <ul class="footer-links">
+            <li><a href="dashboard.html">Scan Dashboard</a></li>
+            <li><a href="login.html">Sign Up / Sign In</a></li>
+            <li><a href="about.html">About Us (Three Builders)</a></li>
+            <li><a href="https://github.com/nithyarajmudhaliyar/SBOM-TOOL" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-meta">
+        <span>MIT License · Built by Nithyaraj Mudhaliyar, Harshit Chand &amp; Pankaj Kumar</span>
+        <span>CycloneDX 1.7 · OSV Schema · Node.js &gt;= 18</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Obsidian Toast Notification -->
+  <div class="toast" id="toastNotice" role="status" aria-live="polite">
+    <span style="color:#7cd46b;">■</span>
+    <span id="toastText">Action completed</span>
+  </div>
+
+  <script src="assets/scene.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
