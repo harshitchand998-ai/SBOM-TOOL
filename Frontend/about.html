@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>About Us — The Builders of npm-sbom-tool</title>
+  <meta name="description" content="Meet the three contributors who built npm-sbom-tool: Nithyaraj Mudhaliyar, Harshit Chand, and Pankaj Kumar.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif&family=Onest:wght@400..600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/theme.css">
+</head>
+<body>
+
+  <!-- Hero Horizon (No Navbar, Inline Editorial Masthead) -->
+  <section class="hero" style="min-height:420px; padding:34px 0 56px;" aria-label="About Us Hero">
+    <canvas id="aboutCanvas" class="hero-canvas"></canvas>
+    <div class="hero-scrim"></div>
+
+    <div class="wrap">
+      <div class="hero-masthead" style="margin-bottom:34px;">
+        <a href="index.html" class="brand" style="text-decoration:none;">
+          <span class="brand-mark">匠</span>
+          <span class="brand-word">npm-sbom-tool</span>
+          <span class="brand-sub">About Us</span>
+        </a>
+
+        <div class="hero-masthead-actions">
+          <a href="index.html" class="btn btn-glass btn-sm">← Landing Page</a>
+          <a href="index.html#docs" class="btn btn-glass btn-sm">Docs</a>
+          <a href="index.html#faq" class="btn btn-glass btn-sm">FAQ</a>
+          <a href="login.html" class="btn btn-light btn-sm">Sign In</a>
+        </div>
+      </div>
+
+      <div style="position:relative; z-index:2; max-width:720px;">
+        <div class="hero-eyebrow">
+          <span class="dot"></span>
+          <span>OPEN SOURCE CONTRIBUTORS · MIT LICENSE</span>
+        </div>
+        <h1 class="hero-title" style="margin-bottom:14px;">
+          Built by <em>three engineers</em> obsessed with deterministic security.
+        </h1>
+        <p class="hero-lede" style="margin-bottom:20px;">
+          <code>npm-sbom-tool</code> started with a shared goal: craft a clean, verifiable CycloneDX 1.7 SBOM engine in pure Node.js without opaque runtime dependencies or bloated wrappers.
+        </p>
+
+        <div class="sky-switcher" role="group" aria-label="Sky Lighting Mode">
+          <button type="button" class="sky-btn" data-sky="morning">Morning</button>
+          <button type="button" class="sky-btn" data-sky="day">Day</button>
+          <button type="button" class="sky-btn active" data-sky="sunset">Sunset</button>
+          <button type="button" class="sky-btn" data-sky="night">Night</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Deckle-Edge Torn Paper Seam -->
+  <div class="hero-seam" aria-hidden="true"></div>
+
+  <!-- Main Washi Paper Content -->
+  <main class="workspace" style="padding:48px 0 76px;">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow-row">
+            <span class="hanko-seal">匠</span>
+            <span class="eyebrow-label">THE BUILDERS</span>
+          </div>
+          <h2 class="view-heading">Three people who <span class="brush-underline">built this tool</span></h2>
+          <p class="view-sub">Every parser rule, CycloneDX schema guard, OSV batch client, CLI command, report exporter, and test fixture in this repository was engineered together by our three-person team.</p>
+        </div>
+
+        <svg class="enso-bg-ornament" viewBox="0 0 150 150" aria-hidden="true">
+          <path d="M75 14 A61 61 0 1 1 25 110" fill="none" stroke="#262323" stroke-width="10" stroke-linecap="square" />
+        </svg>
+      </div>
+
+      <div class="team-grid">
+        <!-- Builder 1: Nithyaraj Mudhaliyar -->
+        <article class="builder-card">
+          <div class="builder-top">
+            <div class="builder-header">
+              <div class="builder-avatar">NM</div>
+              <span class="hanko-seal" title="Creator Seal">創</span>
+            </div>
+            <h3 class="builder-name">Nithyaraj Mudhaliyar</h3>
+            <div class="builder-role">Author &amp; Lead Maintainer · @nithyarajmudhaliyar</div>
+            <p class="builder-bio">
+              Architected the core SBOM execution engine, CycloneDX 1.7 structural generator, npm lockfile &amp; dependency graph resolver, OSV batch query hardening, and end-to-end scanner orchestration.
+            </p>
+            <div class="builder-tags">
+              <span class="pill pill-low">Core Engine</span>
+              <span class="pill pill-med">CycloneDX 1.7</span>
+              <span class="pill pill-clean">OSV Hardening</span>
+            </div>
+          </div>
+          <div class="builder-terminal">
+            <div style="color:var(--dm); margin-bottom:4px;">PRIMARY MODULES</div>
+            <div>src/engine/ · src/cyclonedxGenerator.js</div>
+            <div>src/dependencyResolver.js · src/osvClient.js</div>
+          </div>
+        </article>
+
+        <!-- Builder 2: Harshit Chand -->
+        <article class="builder-card">
+          <div class="builder-top">
+            <div class="builder-header">
+              <div class="builder-avatar" style="background:var(--ink-strong);">HC</div>
+              <span class="hanko-seal" title="Security & Verification Seal">盾</span>
+            </div>
+            <h3 class="builder-name">Harshit Chand</h3>
+            <div class="builder-role">Core Contributor · @harshitchand998-ai</div>
+            <p class="builder-bio">
+              Engineered multi-file executive &amp; JSON report generation, anomaly &amp; release comparison integration, comprehensive security &amp; CycloneDX 1.7 validation test suites, and this Agentic frontend.
+            </p>
+            <div class="builder-tags">
+              <span class="pill pill-crit">Security Testing</span>
+              <span class="pill pill-high">Reports &amp; Diffs</span>
+              <span class="pill pill-low">Frontend UI</span>
+            </div>
+          </div>
+          <div class="builder-terminal">
+            <div style="color:var(--dm); margin-bottom:4px;">PRIMARY MODULES</div>
+            <div>src/reportGenerator.js · src/anomalyDetector.js</div>
+            <div>test/securitySbom.test.js · Frontend/</div>
+          </div>
+        </article>
+
+        <!-- Builder 3: Pankaj Kumar -->
+        <article class="builder-card">
+          <div class="builder-top">
+            <div class="builder-header">
+              <div class="builder-avatar" style="background:var(--cobalt);">PK</div>
+              <span class="hanko-seal" title="Craftsmanship & CLI Seal">工</span>
+            </div>
+            <h3 class="builder-name">Pankaj Kumar</h3>
+            <div class="builder-role">Core Contributor · @pankaj-codes06</div>
+            <p class="builder-bio">
+              Built the developer-facing CLI interface powering <code>scan</code>, <code>sbom</code>, and <code>audit</code> workflows, prepared npm package release distribution metadata, and authored CLI integration tests and docs.
+            </p>
+            <div class="builder-tags">
+              <span class="pill pill-clean">CLI Commands</span>
+              <span class="pill pill-med">npm Packaging</span>
+              <span class="pill pill-low">CLI Docs &amp; Tests</span>
+            </div>
+          </div>
+          <div class="builder-terminal">
+            <div style="color:var(--dm); margin-bottom:4px;">PRIMARY MODULES</div>
+            <div>src/cli.js · package.json (bin / release)</div>
+            <div>test/cli.test.js · README CLI Guide</div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Collaboration Philosophy Strip -->
+      <div class="paper-card" style="padding:24px;">
+        <div class="story-grid" style="align-items:center;">
+          <div>
+            <div class="eyebrow-label" style="margin-bottom:6px;">HOW WE WORK TOGETHER</div>
+            <h3 style="margin:0 0 8px; font-family:var(--serif); font-size:28px; line-height:1.1; color:var(--ink-strong);">
+              Modular stages, deterministic tests, zero hidden magic.
+            </h3>
+            <p style="margin:0; font-size:13.5px; color:var(--ink-soft); line-height:1.6;">
+              Every pull request goes through Node's native test runner across 540+ deterministic unit, integration, OSV mock, and end-to-end fixture tests before merging into main.
+            </p>
+          </div>
+          <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+            <a href="index.html#about-project" class="btn btn-paper">About Our Project</a>
+            <a href="index.html#docs" class="btn btn-dark">Read Documentation</a>
+            <a href="https://github.com/nithyarajmudhaliyar/SBOM-TOOL" target="_blank" rel="noopener noreferrer" class="btn btn-vermillion">View on GitHub ↗</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Night-Sky Pixel Horizon Footer -->
+  <footer class="night-footer">
+    <div class="night-seam" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <div class="footer-brand">
+            <span class="brand-mark">監</span>
+            <span class="brand-word" style="color:#ffffff;">npm-sbom-tool</span>
+          </div>
+          <p style="margin:0; max-width:360px; font-size:13.5px; color:var(--dm); line-height:1.55;">
+            Built collaboratively by Nithyaraj Mudhaliyar, Harshit Chand, and Pankaj Kumar under the MIT License.
+          </p>
+        </div>
+
+        <div>
+          <h3 class="footer-col-title">Navigation</h3>
+          <ul class="footer-links">
+            <li><a href="index.html">Landing Page</a></li>
+            <li><a href="index.html#about-project">About Our Project</a></li>
+            <li><a href="index.html#docs">Documentation</a></li>
+            <li><a href="index.html#faq">FAQ</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-col-title">Project Links</h3>
+          <ul class="footer-links">
+            <li><a href="login.html">Operator Sign In</a></li>
+            <li><a href="https://github.com/nithyarajmudhaliyar/SBOM-TOOL" target="_blank" rel="noopener noreferrer">GitHub Source ↗</a></li>
+            <li><a href="https://github.com/nithyarajmudhaliyar/SBOM-TOOL/issues" target="_blank" rel="noopener noreferrer">Issue Tracker ↗</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-meta">
+        <span>MIT License · Author: Nithyaraj Mudhaliyar · Team: Harshit Chand &amp; Pankaj Kumar</span>
+        <span>CycloneDX 1.7 · Node.js &gt;= 18</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/scene.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      let sky = null;
+      if (window.AgenticScene) {
+        sky = window.AgenticScene.initPixelHorizon('aboutCanvas');
+      }
+      document.querySelectorAll('.sky-btn[data-sky]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.sky-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          if (sky) sky.setMode(btn.dataset.sky);
+        });
+      });
+    });
+  </script>
+</body>
+</html>
