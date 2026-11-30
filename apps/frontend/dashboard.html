@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Scan Dashboard — Agentic SBOM</title>
+  <meta name="description" content="Authenticated SBOM project folder scanner, CycloneDX 1.7 result inspector, and persistent scan history.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif&family=Onest:wght@400..600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/theme.css">
+</head>
+<body>
+
+  <!-- Compact Pixel-Art Horizon Header (Maintains Agentic Theme, No Fixed Navbar) -->
+  <section class="hero" style="min-height:310px; padding:28px 0 46px;" aria-label="Dashboard Header">
+    <canvas id="dashCanvas" class="hero-canvas"></canvas>
+    <div class="hero-scrim"></div>
+
+    <div class="wrap">
+      <div class="hero-masthead" style="margin-bottom:26px;">
+        <a href="index.html" class="brand" style="text-decoration:none;">
+          <span class="brand-mark">監</span>
+          <span class="brand-word">npm-sbom-tool</span>
+          <span class="brand-sub">Scan Dashboard</span>
+        </a>
+
+        <div class="hero-masthead-actions">
+          <span class="user-pill" style="cursor:default;">
+            <span class="user-avatar" id="dashAvatar">OP</span>
+            <span id="dashUserLabel">Operator</span>
+          </span>
+          <a href="index.html" class="btn btn-glass btn-sm">Landing Page</a>
+          <a href="about.html" class="btn btn-glass btn-sm">About Us</a>
+          <button type="button" class="btn btn-light btn-sm" id="signOutBtn">Sign Out</button>
+        </div>
+      </div>
+
+      <div style="position:relative; z-index:2; display:flex; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; gap:20px;">
+        <div style="max-width:650px;">
+          <div class="hero-eyebrow">
+            <span class="dot"></span>
+            <span id="dashSessionMeta">AUTHENTICATED SESSION · CYCLONEDX 1.7 WORKSPACE</span>
+          </div>
+          <h1 class="hero-title" style="font-size:clamp(28px, 3.4vw, 42px); margin-bottom:10px;">
+            Scan project folders &amp; inspect <em>verifiable SBOM history</em>.
+          </h1>
+          <p class="hero-lede" style="margin-bottom:0; font-size:14.5px;">
+            Upload an entire npm project folder or <code>package.json</code> + <code>package-lock.json</code> files to generate a CycloneDX 1.7 SBOM, inspect CVE findings, and revisit any previous scan below.
+          </p>
+        </div>
+
+        <div class="sky-switcher" role="group" aria-label="Sky Lighting Mode">
+          <button type="button" class="sky-btn" data-sky="morning">Morning</button>
+          <button type="button" class="sky-btn" data-sky="day">Day</button>
+          <button type="button" class="sky-btn active" data-sky="sunset">Sunset</button>
+          <button type="button" class="sky-btn" data-sky="night">Night</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Deckle-Edge Torn Paper Seam -->
+  <div class="hero-seam" aria-hidden="true"></div>
+
+  <!-- Main Washi Paper Dashboard Workspace -->
+  <main class="workspace" style="padding:40px 0 80px;">
+    <div class="wrap">
+      <div class="dash-grid">
+
+        <!-- Left Rail: Projects + Folder/File Upload Scanner + Scan History -->
+        <aside class="dash-rail">
+
+          <!-- Project Management Card -->
+          <section class="paper-card" style="padding:18px;" aria-label="Projects">
+            <div class="panel-bar" style="margin-bottom:10px;">
+              <div class="panel-title"><span>工</span> Projects (<span id="projectCount">0</span>)</div>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn btn-vermillion btn-sm" style="height:26px; font-size:11px; padding:0 9px;" id="toggleNewProjectBtn">+ New</button>
+                <button type="button" class="btn btn-paper btn-sm" style="height:26px; font-size:11px; padding:0 9px;" id="deleteProjectBtn" disabled>Delete</button>
+              </div>
+            </div>
+
+            <div id="projectDropdown" class="px-select" style="margin-bottom:8px;">
+              <button type="button" id="projectSelect" class="px-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="projectListbox" aria-label="Select Project" disabled>
+                <span class="px-select-value" id="projectSelectLabel">No projects yet — create one below</span>
+                <span class="px-select-caret" aria-hidden="true">▾</span>
+              </button>
+              <div id="projectListbox" class="px-select-menu" role="listbox" aria-label="Projects" tabindex="-1" hidden></div>
+            </div>
+
+            <div id="projectMetaStrip" style="font-family:var(--mono); font-size:11px; color:var(--ink-soft); line-height:1.45;">
+              Create or select a project to upload npm manifests and track scan history.
+            </div>
+
+            <form id="newProjectForm" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid var(--line-soft);">
+              <div class="form-field" style="margin-bottom:8px;">
+                <label class="form-label" for="newProjectName">Project Name</label>
+                <input type="text" id="newProjectName" class="input-field" placeholder="e.g. payment-gateway" maxlength="150" required>
+              </div>
+              <div class="form-field" style="margin-bottom:10px;">
+                <label class="form-label" for="newProjectDesc">Description (optional)</label>
+                <input type="text" id="newProjectDesc" class="input-field" placeholder="Service security audit" maxlength="500">
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button type="submit" id="createProjectSubmitBtn" class="btn btn-dark btn-sm" style="flex:1;">Create Project</button>
+                <button type="button" id="cancelNewProjectBtn" class="btn btn-paper btn-sm">Cancel</button>
+              </div>
+            </form>
+          </section>
+
+          <!-- Upload & Scan Panel -->
+          <section class="upload-dropzone" id="scanDropzone" aria-label="Upload Folder or Files for Scanning">
+            <div class="dropzone-seal">掃</div>
+            <div class="eyebrow-label" style="margin-bottom:4px;">NEW SBOM SCAN</div>
+            <h2 style="margin:0 0 6px; font-family:var(--serif); font-size:26px; line-height:1.1; color:var(--ink-strong);">
+              Drop Folder or Files
+            </h2>
+            <p style="margin:0; font-size:12.5px; line-height:1.5; color:var(--ink-soft);">
+              Drop your npm project folder or select <code>package.json</code> + <code>package-lock.json</code> (v2/v3).
+            </p>
+
+            <div class="dropzone-actions">
+              <button type="button" class="btn btn-vermillion" style="width:100%;" id="pickFolderBtn">
+                Select Project Folder
+              </button>
+              <button type="button" class="btn btn-dark" style="width:100%;" id="pickFilesBtn">
+                Select package / lockfile Files
+              </button>
+            </div>
+
+            <div class="scan-progress" id="scanProgress" aria-live="polite">
+              <div class="scan-step-row" id="stepUpload"><span>01 · Uploading project files</span><span>…</span></div>
+              <div class="scan-step-row" id="stepQueue"><span>02 · Queuing PostgreSQL scan job</span><span>…</span></div>
+              <div class="scan-step-row" id="stepEngine"><span>03 · Running SBOM &amp; OSV engine</span><span>…</span></div>
+              <div class="scan-step-row" id="stepDone"><span>04 · Saving CycloneDX 1.7 results</span><span>…</span></div>
+            </div>
+
+            <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none">
+            <input type="file" id="filesInput" multiple accept=".json,.yaml,.lock,application/json" style="display:none">
+          </section>
+
+          <!-- Scan History Ledger -->
+          <section class="paper-card" style="padding:18px;" aria-label="Scan History">
+            <div class="panel-bar" style="margin-bottom:12px;">
+              <div class="panel-title"><span>歴</span> Scan History (<span id="historyCount">0</span>)</div>
+              <button type="button" class="btn btn-paper btn-sm" style="height:26px; font-size:11px;" id="refreshHistoryBtn">Refresh</button>
+            </div>
+
+            <div class="history-list" id="historyList">
+              <!-- Populated dynamically by assets/dashboard.js -->
+            </div>
+
+            <div id="historyPagination" style="display:none; margin-top:12px; padding-top:10px; border-top:1px solid var(--line-soft); align-items:center; justify-content:space-between; gap:8px;">
+              <button type="button" class="btn btn-paper btn-sm" style="height:26px; font-size:11px; padding:0 9px;" id="historyPrevBtn">← Prev</button>
+              <span id="historyPageInfo" style="font-family:var(--mono); font-size:11px; color:var(--ink-soft);">Page 1</span>
+              <button type="button" class="btn btn-paper btn-sm" style="height:26px; font-size:11px; padding:0 9px;" id="historyNextBtn">Next →</button>
+            </div>
+          </section>
+
+        </aside>
+
+        <!-- Main Stage: Selected Scan Result Viewer -->
+        <section aria-label="Scan Result Viewer">
+          <div class="section-head" style="margin-bottom:20px; padding-bottom:16px;">
+            <div>
+              <div class="eyebrow-row">
+                <span class="hanko-seal" id="resSeal">監</span>
+                <span class="eyebrow-label" id="resEyebrow">SCAN RESULT</span>
+              </div>
+              <h2 class="view-heading" id="resTitle">Select or run a scan</h2>
+              <p class="view-sub" id="resSubtitle">Scan details, CycloneDX 1.7 validation, dependency tree, and vulnerability findings.</p>
+            </div>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap; max-width:100%;" aria-label="Scan Export Actions">
+              <button type="button" class="btn btn-paper btn-sm" id="copyBomBtn" disabled>Copy JSON</button>
+              <button type="button" class="btn btn-dark btn-sm" id="downloadBomBtn" disabled>SBOM (.cdx.json)</button>
+              <button type="button" class="btn btn-paper btn-sm" id="downloadVulnsBtn" disabled>Vulns (.json)</button>
+              <button type="button" class="btn btn-paper btn-sm" id="downloadAnomsBtn" disabled>Anomalies (.json)</button>
+              <button type="button" class="btn btn-vermillion btn-sm" id="downloadReportBtn" disabled>Full Report (.json)</button>
+            </div>
+          </div>
+
+          <div class="preview-tabs" id="resultTabs">
+            <button type="button" class="preview-tab active" data-tab="overview">Overview &amp; Graph</button>
+            <button type="button" class="preview-tab" data-tab="components">Components (<span id="tabCompCount">0</span>)</button>
+            <button type="button" class="preview-tab" data-tab="vulnerabilities">Vulnerabilities (<span id="tabVulnCount">0</span>)</button>
+            <button type="button" class="preview-tab" data-tab="anomalies">Anomalies (<span id="tabAnomCount">0</span>)</button>
+            <button type="button" class="preview-tab" data-tab="compare">Compare (<span id="tabCompareBadge">0</span>)</button>
+            <button type="button" class="preview-tab" data-tab="json">CycloneDX 1.7 JSON</button>
+          </div>
+
+          <div id="resultStage">
+            <!-- Dynamically rendered scan result -->
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- Night-Sky Footer -->
+  <footer class="night-footer">
+    <div class="night-seam" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <div class="footer-brand">
+            <span class="brand-mark">監</span>
+            <span class="brand-word" style="color:#ffffff;">npm-sbom-tool</span>
+          </div>
+          <p style="margin:0; max-width:360px; font-size:13.5px; color:var(--dm); line-height:1.55;">
+            Zero-trust browser SBOM scanner and scan history ledger. Project files stay inside your browser memory.
+          </p>
+        </div>
+
+        <div>
+          <h3 class="footer-col-title">Navigation</h3>
+          <ul class="footer-links">
+            <li><a href="index.html">Landing Page</a></li>
+            <li><a href="index.html#docs">Documentation</a></li>
+            <li><a href="index.html#faq">FAQ</a></li>
+            <li><a href="about.html">About Us (3 Builders)</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-col-title">Session</h3>
+          <ul class="footer-links">
+            <li><button type="button" id="footerSignOutBtn">Sign Out &amp; Switch Account</button></li>
+            <li><a href="https://github.com/nithyarajmudhaliyar/SBOM-TOOL" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-meta">
+        <span>Client-Side Folder Scanner · CycloneDX 1.7 · Persistent Browser History</span>
+        <span>MIT License · Nithyaraj Mudhaliyar, Harshit Chand &amp; Pankaj Kumar</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Delete Project Confirmation Modal -->
+  <div class="modal-backdrop" id="deleteProjectModal" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" aria-describedby="deleteModalDesc" hidden>
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="closeDeleteModalBtn" aria-label="Close modal">✕</button>
+      <div class="eyebrow-row" style="margin-bottom:10px;">
+        <span class="hanko-seal">消</span>
+        <div class="eyebrow-label">DESTRUCTIVE ACTION</div>
+      </div>
+      <h2 id="deleteModalTitle" style="margin:0 0 8px; font-family:var(--serif); font-size:28px; line-height:1.05; color:var(--ink-strong);">Delete Project?</h2>
+      <p id="deleteModalDesc" style="margin:0 0 12px; font-size:13.5px; color:var(--ink); line-height:1.5; overflow-wrap:anywhere;"></p>
+      <div class="modal-warning">
+        This action permanently deletes the project and its associated scan history and results. This cannot be undone.
+      </div>
+      <div class="auth-alert" id="deleteModalError" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" id="cancelDeleteModalBtn" class="btn btn-paper btn-sm">Cancel</button>
+        <button type="button" id="confirmDeleteProjectBtn" class="btn btn-vermillion btn-sm">Delete Project</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notice -->
+  <div class="toast" id="toastNotice" role="status" aria-live="polite">
+    <span style="color:#7cd46b;">■</span>
+    <span id="toastText">Ready</span>
+  </div>
+
+  <script src="assets/scene.js"></script>
+  <script src="assets/dashboard.js"></script>
+</body>
+</html>

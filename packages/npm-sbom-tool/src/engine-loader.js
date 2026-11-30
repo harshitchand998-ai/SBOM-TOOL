@@ -1,0 +1,63 @@
+import fs from 'node:fs';
+
+const bundledEngineUrl = new URL('../dist-engine/index.js', import.meta.url);
+const engine = fs.existsSync(bundledEngineUrl)
+  ? await import(bundledEngineUrl.href)
+  : await import('@sbom-tool/engine');
+
+export default engine.default;
+
+export const {
+  runEngine,
+  generateSbom,
+  executeScan,
+  executeSbom,
+  executeAudit,
+  ScanStatus,
+  ErrorCodes,
+  ScanError,
+  createScanError,
+  generateReport,
+  generateReportFiles,
+  buildCombinedReport,
+  writeMultiFileOutput,
+  computeSeverityCounts,
+  scanProject,
+  scanProjectSync,
+  generateCycloneDX,
+  validateStructure,
+  validateAgainstSchema,
+  validatePurl,
+  discoverFirstPartyComponents,
+  discoverFirstPartyComponentsSync,
+  discoverWorkspaces,
+  discoverWorkspacesSync,
+  classifyComponent,
+  classifyComponents,
+  isVersionCompatible,
+  queryPackage,
+  queryPackages,
+  queryBatch,
+  OsvError,
+  matchVulnerabilities,
+  isVersionAffected,
+  evaluateVersionAgainstRange,
+  parseSemver,
+  compareSemver,
+  generateFindings,
+  createFindings,
+  deduplicateFindings,
+  extractSeverity,
+  extractFixedVersions,
+  checkVulnerabilities,
+  extractEligiblePackages,
+  detectAnomalies,
+  summarizeAnomalies,
+  parsePurl,
+  createAnomalyExplanation,
+  AnomalyType,
+  AnomalySeverity,
+  compareInventories,
+  ComparisonStatus,
+  ChangeType,
+} = engine;

@@ -1,0 +1,34 @@
+{
+  "name": "@sbom-tool/backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Express 5 + PostgreSQL backend API for npm-sbom-tool projects, authentication, uploads, scans, and SBOM comparisons",
+  "type": "module",
+  "main": "./app.js",
+  "exports": {
+    ".": "./app.js",
+    "./server": "./server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@sbom-tool/engine": "*",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "db:migrate": "node database/migrate.js",
+    "check": "node --check app.js && node --check server.js && node --check config/env.js && node --check config/database.js && node --check database/connection.js && node --check database/migrate.js && node --check repositories/user.repository.js && node --check repositories/session.repository.js && node --check repositories/project.repository.js && node --check repositories/scan.repository.js && node --check repositories/comparison.repository.js && node --check routes/auth.routes.js && node --check routes/project.routes.js && node --check routes/scan.routes.js && node --check controllers/auth.controller.js && node --check controllers/project.controller.js && node --check controllers/scan.controller.js && node --check services/auth.service.js && node --check services/session.service.js && node --check services/project.service.js && node --check services/scan.service.js && node --check middleware/auth.middleware.js && node --check middleware/csrf.middleware.js && node --check middleware/error.middleware.js && node --check middleware/rateLimit.middleware.js && node --check uploads/upload.middleware.js && node --check utils/password.js && node --check utils/cookies.js && node --check utils/validation.js && node --check utils/uploadSecurity.js",
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "node --test tests/e2e/*.e2e.test.js",
+    "test:live-osv": "node --test tests/live/live-osv.test.js"
+  },
+  "license": "MIT"
+}

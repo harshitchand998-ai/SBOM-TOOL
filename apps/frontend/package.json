@@ -1,0 +1,12 @@
+{
+  "name": "@sbom-tool/frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Static HTML5, CSS3, and Vanilla JavaScript frontend for the npm-sbom-tool security analysis platform",
+  "type": "module",
+  "scripts": {
+    "start": "node serve.js",
+    "check": "node --check serve.js && node --check assets/app.js && node --check assets/dashboard.js && node --check assets/scene.js"
+  },
+  "license": "MIT"
+}

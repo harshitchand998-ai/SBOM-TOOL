@@ -1,0 +1,59 @@
+{
+  "name": "@sbom-tool/engine",
+  "version": "0.1.0",
+  "description": "Core deterministic npm SBOM generation, CycloneDX 1.7 validation, OSV.dev vulnerability analysis, anomaly detection, and comparison engine",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./engine": "./src/engine/index.js",
+    "./errors": "./src/errors.js",
+    "./scanner": "./src/scanner/index.js",
+    "./validator": "./src/validator.js",
+    "./reportGenerator": "./src/reportGenerator.js",
+    "./cyclonedxGenerator": "./src/cyclonedxGenerator.js",
+    "./anomalyDetector": "./src/anomalyDetector.js",
+    "./dependencyComparison": "./src/dependencyComparison.js",
+    "./osvClient": "./src/osvClient.js",
+    "./vulnerabilityChecker": "./src/vulnerabilityChecker.js",
+    "./vulnerabilityFindings": "./src/vulnerabilityFindings.js",
+    "./vulnerabilityMatcher": "./src/vulnerabilityMatcher.js",
+    "./workspaceDiscovery": "./src/workspaceDiscovery.js"
+  },
+  "files": [
+    "src/",
+    "docs/",
+    "package.json"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "ajv": "^8.17.0",
+    "ajv-formats": "^3.0.1"
+  },
+  "scripts": {
+    "check": "node --check src/index.js && node --check src/engine/index.js && node --check src/scanner/index.js && node --check src/errors.js && node --check src/fileDiscovery.js && node --check src/parser.js && node --check src/dependencyResolver.js && node --check src/dependencyGraph.js && node --check src/workspaceDiscovery.js && node --check src/cyclonedxGenerator.js && node --check src/validator.js && node --check src/osvClient.js && node --check src/vulnerabilityMatcher.js && node --check src/vulnerabilityFindings.js && node --check src/vulnerabilityChecker.js && node --check src/anomalyDetector.js && node --check src/dependencyComparison.js && node --check src/reportGenerator.js",
+    "test": "node --test test/*.test.js",
+    "test:scanner": "node --test test/scanner.test.js",
+    "test:parser": "node --test test/parser.test.js",
+    "test:resolver": "node --test test/dependencyResolver.test.js",
+    "test:graph": "node --test test/dependencyGraph.test.js",
+    "test:workspace": "node --test test/workspaceDiscovery.test.js",
+    "test:cyclonedx": "node --test test/cyclonedxGenerator.test.js",
+    "test:validator": "node --test test/validator.test.js",
+    "test:integration": "node --test test/integration.test.js",
+    "test:osv": "node --test test/osvClient.test.js",
+    "test:matcher": "node --test test/vulnerabilityMatcher.test.js",
+    "test:findings": "node --test test/vulnerabilityFindings.test.js",
+    "test:vuln": "node --test test/vulnerabilityIntegration.test.js",
+    "test:anomaly": "node --test test/anomalyDetector.test.js",
+    "test:compare": "node --test test/dependencyComparison.test.js",
+    "test:order16": "node --test test/anomalyComparison.integration.test.js",
+    "test:order18": "node --test test/order18.e2e.test.js",
+    "test:order19": "node --test test/reportGenerator.test.js",
+    "test:order20": "node --test test/scannerE2E.test.js",
+    "test:order21": "node --test test/securitySbom.test.js"
+  },
+  "license": "MIT"
+}

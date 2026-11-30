@@ -3,5 +3,10 @@ npm-debug.log*
 .DS_Store
 coverage/
 .env
+.env.*
+!.env.example
+/uploads/
 *.cdx.json
 *.partial.json
+/packages/npm-sbom-tool/dist-engine/
+*.tgz
