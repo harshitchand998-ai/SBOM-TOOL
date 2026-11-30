@@ -33,7 +33,12 @@ An enterprise-ready, zero-runtime-dependency JavaScript engine and command-line 
   - [Anomaly Detection](#anomaly-detection)
   - [SBOM Inventory Comparison](#sbom-inventory-comparison)
   - [Report Generation](#report-generation)
-- [Development Setup](#development-setup)
+- [Development Setup & Monorepo Architecture](#development-setup--monorepo-architecture)
+  - [Monorepo Structure](#monorepo-structure)
+  - [Full-Stack Web Platform (Backend + PostgreSQL + Frontend)](#full-stack-web-platform-backend--postgresql--frontend)
+  - [Environment Configuration](#environment-configuration)
+  - [Database Setup & Migrations](#database-setup--migrations)
+  - [Packaging & Standalone Tarball Verification](#packaging--standalone-tarball-verification)
 - [Test Execution](#test-execution)
 - [Known Limitations](#known-limitations)
 - [License Information](#license-information)
@@ -541,52 +546,130 @@ generateReportFiles('./output', scanResult);
 
 ---
 
-## Development Setup
+## Development Setup & Monorepo Architecture
 
-To contribute or develop on `npm-sbom-tool`:
+This repository is organized as an **npm workspaces** monorepo keeping the web UI, API server, reusable SBOM engine, and publishable CLI cleanly separated. See [docs/monorepo-architecture.md](docs/monorepo-architecture.md) for package boundaries and tarball staging details.
 
-1. **Clone the repository**:
+### Monorepo Structure
+
+```text
+sbom-tool/
+├── apps/
+│   ├── frontend/              # Static HTML5, CSS3 & Vanilla JS web interface (@sbom-tool/frontend)
+│   └── backend/               # Express 5 + PostgreSQL REST API & static host (@sbom-tool/backend)
+├── packages/
+│   ├── sbom-engine/           # Core SBOM engine, fixtures & engine specs (@sbom-tool/engine)
+│   └── npm-sbom-tool/         # Publishable npm CLI & programmatic wrapper (npm-sbom-tool)
+├── docs/
+│   └── monorepo-architecture.md
+├── .env.example
+└── package.json               # Root workspace scripts & dependency hoisting
+```
+
+### Quick Start
+
+1. **Clone and install workspace dependencies**:
    ```bash
    git clone https://github.com/nithyarajmudhaliyar/SBOM-TOOL.git
    cd SBOM-TOOL
-   ```
-
-2. **Install development dependencies**:
-   ```bash
    npm install
    ```
 
-3. **Verify syntax across all modules**:
+2. **Verify syntax across every workspace**:
    ```bash
-   npm run check
+   npm run check:all
    ```
 
-4. **Run the CLI directly from source**:
+3. **Run the CLI directly from the workspace**:
    ```bash
-   node src/cli.js --help
-   node src/cli.js scan ./fixtures/simple-project
+   node packages/npm-sbom-tool/bin/cli.js --help
+   node packages/npm-sbom-tool/bin/cli.js scan ./packages/sbom-engine/fixtures/simple-project
    ```
+
+### Full-Stack Web Platform (Backend + PostgreSQL + Frontend)
+
+Start the unified Express backend (serving `/api/*` and `apps/frontend/` over one origin):
+
+```bash
+npm start
+# or watch mode:
+npm run dev
+```
+
+To run the static frontend standalone (for static asset inspection without API calls):
+
+```bash
+npm run start:frontend
+```
+
+### Environment Configuration
+
+Copy `.env.example` to `.env` at the repository root and set a real PostgreSQL connection string and a random 32+ character `SESSION_SECRET`:
+
+```bash
+cp .env.example .env
+```
+
+Key environment variables (loaded automatically from root `.env` by `apps/backend/config/env.js`):
+- `DATABASE_URL` — PostgreSQL connection string (e.g. `postgresql://postgres:password@localhost:5432/sbom_tool`)
+- `SESSION_SECRET` — HMAC secret for HTTP-only session cookies (`>= 32` characters recommended)
+- `PORT` / `HOST` — Server bind address (defaults: `127.0.0.1:3000`)
+- `MAX_UPLOAD_SIZE_MB` / `MAX_UPLOAD_FILES` — Upload limits for npm manifest/lockfile folders
+
+### Database Setup & Migrations
+
+Ensure PostgreSQL (`15+` recommended) is running and apply pending SQL migrations (`001_initial_auth.sql`, `002_projects_scans.sql`, `003_scan_comparisons.sql`) idempotently:
+
+```bash
+npm run db:migrate
+```
+
+Migrations use `pg_advisory_lock` and the `schema_migrations` table, so re-running `npm run db:migrate` on an already migrated database leaves existing projects, scans, and comparisons untouched.
+
+### Packaging & Standalone Tarball Verification
+
+Preview the exact contents of the publishable `npm-sbom-tool` tarball without publishing:
+
+```bash
+npm run pack:cli:dry-run
+```
+
+Build a local `.tgz` tarball for offline install testing (`prepack` stages `dist-engine/` from `packages/sbom-engine/src/`, and `postpack` cleans it afterward):
+
+```bash
+npm run pack:cli
+```
 
 ---
 
 ## Test Execution
 
-`npm-sbom-tool` uses Node.js's built-in native test runner (`node --test`), requiring no third-party test runners or transpilation.
+`npm-sbom-tool` uses Node.js's built-in native test runner (`node --test`).
 
-### Run Full Test Suite
-
-Execute all 540+ tests across the entire suite:
+### Run Engine, Backend & Browser E2E Suites
 
 ```bash
+# Core engine + CLI tests (655 tests across 21 suites):
 npm test
+
+# PostgreSQL backend integration, auth, upload, scan & comparison tests (31 tests):
+npm run test:backend
+
+# Real Google Chrome + Playwright end-to-end tests:
+npm run test:e2e
+
+# Combined full-stack verification (engine + CLI + backend + Chrome E2E):
+npm run test:all
+
+# Controlled live OSV.dev integration test (requires internet):
+npm run test:live-osv
 ```
 
-### Targeted Test Scripts
+### Targeted Test & Check Scripts
 
-Execute individual sub-suites for specific components:
-
-| Command | Target Module |
+| Command | Target Scope |
 |---|---|
+| `npm run test:engine` | Core `@sbom-tool/engine` workspace suites (`packages/sbom-engine/test/*.test.js`) |
 | `npm run test:cli` | CLI commands (`scan`, `sbom`, `audit`, argument parsing, exit codes) |
 | `npm run test:scanner` | Manifest and lockfile discovery and scanner orchestration |
 | `npm run test:parser` | `package.json` and `package-lock.json` parsing |
@@ -602,11 +685,21 @@ Execute individual sub-suites for specific components:
 | `npm run test:anomaly` | SBOM metadata and graph anomaly detection |
 | `npm run test:compare` | SBOM inventory diffing and change classification |
 | `npm run test:integration` | End-to-end pipeline and integration scenarios |
+| `npm run test:order16` | Anomaly & comparison pipeline integration |
 | `npm run test:order18` | Engine orchestration and pipeline options |
 | `npm run test:order19` | Multi-file and executive report generation |
 | `npm run test:order20` | Scanner end-to-end fixture validation |
 | `npm run test:order21` | Security SBOM generation and CycloneDX 1.7 validation |
-| `npm run check` | Static syntax check on all JavaScript files via `node --check` |
+| `npm run test:backend` | Express + PostgreSQL API, security, startup recovery & diff tests |
+| `npm run test:e2e` | Real browser Chrome Playwright workflow |
+| `npm run test:all` | Complete engine + CLI + backend + Chrome E2E suite |
+| `npm run check:all` | Static syntax checks across engine, CLI, backend, and frontend (`node --check`) |
+
+Engine architecture docs are preserved in:
+- [packages/sbom-engine/docs/scanner-contract.md](packages/sbom-engine/docs/scanner-contract.md)
+- [packages/sbom-engine/docs/anomaly-detection.md](packages/sbom-engine/docs/anomaly-detection.md)
+- [packages/sbom-engine/docs/dependency-comparison.md](packages/sbom-engine/docs/dependency-comparison.md)
+- [packages/sbom-engine/docs/vulnerability-findings.md](packages/sbom-engine/docs/vulnerability-findings.md)
 
 ---
 

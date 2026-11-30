@@ -1,18 +1,12 @@
 {
-  "name": "npm-sbom-tool",
+  "name": "sbom-tool-monorepo",
   "version": "0.1.0",
-  "description": "An npm Software Bill of Materials (SBOM) generation tool and reusable engine",
-  "main": "src/index.js",
+  "private": true,
+  "description": "Monorepo for the npm-sbom-tool platform: frontend, backend API, core SBOM engine, and publishable CLI package",
   "type": "module",
-  "bin": {
-    "npm-sbom-tool": "src/cli.js",
-    "sbom-tool": "src/cli.js"
-  },
-  "files": [
-    "src",
-    "README.md",
-    "CHANGELOG.md",
-    "LICENSE"
+  "workspaces": [
+    "apps/*",
+    "packages/*"
   ],
   "engines": {
     "node": ">=18.0.0"
@@ -26,51 +20,46 @@
   },
   "homepage": "https://github.com/nithyarajmudhaliyar/SBOM-TOOL#readme",
   "scripts": {
-    "test": "node --test test/**/*.test.js",
-    "test:cli": "node --test test/cli.test.js",
-    "test:scanner": "node --test test/scanner.test.js",
-    "test:parser": "node --test test/parser.test.js",
-    "test:resolver": "node --test test/dependencyResolver.test.js",
-    "test:graph": "node --test test/dependencyGraph.test.js",
-    "test:workspace": "node --test test/workspaceDiscovery.test.js",
-    "test:cyclonedx": "node --test test/cyclonedxGenerator.test.js",
-    "test:validator": "node --test test/validator.test.js",
-    "test:integration": "node --test test/integration.test.js",
-    "test:osv": "node --test test/osvClient.test.js",
-    "test:matcher": "node --test test/vulnerabilityMatcher.test.js",
-    "test:findings": "node --test test/vulnerabilityFindings.test.js",
-    "test:vuln": "node --test test/vulnerabilityIntegration.test.js",
-    "test:anomaly": "node --test test/anomalyDetector.test.js",
-    "test:compare": "node --test test/dependencyComparison.test.js",
-    "test:order16": "node --test test/anomalyComparison.integration.test.js",
-    "test:order18": "node --test test/order18.e2e.test.js",
-    "test:order19": "node --test test/reportGenerator.test.js",
-    "test:order20": "node --test test/scannerE2E.test.js",
-    "test:order21": "node --test test/securitySbom.test.js",
-    "scan": "node src/cli.js scan",
-    "sbom": "node src/cli.js sbom",
-    "audit": "node src/cli.js audit",
-    "check": "node --check src/index.js && node --check src/engine/index.js && node --check src/scanner/index.js && node --check src/cli.js && node --check src/errors.js && node --check src/fileDiscovery.js && node --check src/parser.js && node --check src/dependencyResolver.js && node --check src/dependencyGraph.js && node --check src/workspaceDiscovery.js && node --check src/cyclonedxGenerator.js && node --check src/validator.js && node --check src/osvClient.js && node --check src/vulnerabilityMatcher.js && node --check src/vulnerabilityFindings.js && node --check src/vulnerabilityChecker.js && node --check src/anomalyDetector.js && node --check src/dependencyComparison.js && node --check src/reportGenerator.js"
+    "start": "node apps/backend/server.js",
+    "start:frontend": "node apps/frontend/serve.js",
+    "dev": "node --watch apps/backend/server.js",
+    "db:migrate": "node apps/backend/database/migrate.js",
+    "test": "node --test packages/sbom-engine/test/*.test.js packages/npm-sbom-tool/test/*.test.js",
+    "test:engine": "npm test --workspace=packages/sbom-engine",
+    "test:cli": "npm test --workspace=packages/npm-sbom-tool",
+    "test:backend": "node --test apps/backend/tests/*.test.js",
+    "test:e2e": "node --test apps/backend/tests/e2e/*.e2e.test.js",
+    "test:live-osv": "node --test apps/backend/tests/live/live-osv.test.js",
+    "test:all": "node --test packages/sbom-engine/test/*.test.js packages/npm-sbom-tool/test/*.test.js apps/backend/tests/*.test.js apps/backend/tests/e2e/*.e2e.test.js",
+    "test:scanner": "npm run test:scanner --workspace=packages/sbom-engine",
+    "test:parser": "npm run test:parser --workspace=packages/sbom-engine",
+    "test:resolver": "npm run test:resolver --workspace=packages/sbom-engine",
+    "test:graph": "npm run test:graph --workspace=packages/sbom-engine",
+    "test:workspace": "npm run test:workspace --workspace=packages/sbom-engine",
+    "test:cyclonedx": "npm run test:cyclonedx --workspace=packages/sbom-engine",
+    "test:validator": "npm run test:validator --workspace=packages/sbom-engine",
+    "test:integration": "npm run test:integration --workspace=packages/sbom-engine",
+    "test:osv": "npm run test:osv --workspace=packages/sbom-engine",
+    "test:matcher": "npm run test:matcher --workspace=packages/sbom-engine",
+    "test:findings": "npm run test:findings --workspace=packages/sbom-engine",
+    "test:vuln": "npm run test:vuln --workspace=packages/sbom-engine",
+    "test:anomaly": "npm run test:anomaly --workspace=packages/sbom-engine",
+    "test:compare": "npm run test:compare --workspace=packages/sbom-engine",
+    "test:order16": "npm run test:order16 --workspace=packages/sbom-engine",
+    "test:order18": "npm run test:order18 --workspace=packages/sbom-engine",
+    "test:order19": "npm run test:order19 --workspace=packages/sbom-engine",
+    "test:order20": "npm run test:order20 --workspace=packages/sbom-engine",
+    "test:order21": "npm run test:order21 --workspace=packages/sbom-engine",
+    "scan": "node packages/npm-sbom-tool/bin/cli.js scan",
+    "sbom": "node packages/npm-sbom-tool/bin/cli.js sbom",
+    "audit": "node packages/npm-sbom-tool/bin/cli.js audit",
+    "pack:cli:dry-run": "npm pack --dry-run --workspace=packages/npm-sbom-tool",
+    "pack:cli": "npm pack --workspace=packages/npm-sbom-tool",
+    "check": "npm run check --workspace=packages/sbom-engine && npm run check --workspace=packages/npm-sbom-tool",
+    "check:backend": "npm run check --workspace=apps/backend",
+    "check:frontend": "npm run check --workspace=apps/frontend",
+    "check:all": "npm run check && npm run check:backend && npm run check:frontend"
   },
-  "keywords": [
-    "sbom",
-    "npm",
-    "security",
-    "dependency-analysis",
-    "cyclonedx",
-    "software-bill-of-materials"
-  ],
   "author": "Nithyaraj Mudhaliyar",
-  "license": "MIT",
-  "dependencies": {
-    "ajv": "^8.17.0",
-    "ajv-formats": "^3.0.1"
-  },
-  "devDependencies": {
-    "@vitejs/plugin-react": "^6.3.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "three": "^0.187.0",
-    "vite": "^8.3.8"
-  }
+  "license": "MIT"
 }

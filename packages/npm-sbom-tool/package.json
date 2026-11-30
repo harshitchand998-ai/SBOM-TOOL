@@ -1,0 +1,59 @@
+{
+  "name": "npm-sbom-tool",
+  "version": "0.1.0",
+  "description": "An npm Software Bill of Materials (SBOM) generation CLI and security analysis library",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "npm-sbom-tool": "./bin/cli.js",
+    "sbom-tool": "./bin/cli.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "dist-engine/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nithyarajmudhaliyar/SBOM-TOOL.git",
+    "directory": "packages/npm-sbom-tool"
+  },
+  "bugs": {
+    "url": "https://github.com/nithyarajmudhaliyar/SBOM-TOOL/issues"
+  },
+  "homepage": "https://github.com/nithyarajmudhaliyar/SBOM-TOOL#readme",
+  "keywords": [
+    "sbom",
+    "npm",
+    "security",
+    "dependency-analysis",
+    "cyclonedx",
+    "osv",
+    "software-bill-of-materials"
+  ],
+  "author": "Nithyaraj Mudhaliyar",
+  "license": "MIT",
+  "dependencies": {
+    "ajv": "^8.17.0",
+    "ajv-formats": "^3.0.1"
+  },
+  "scripts": {
+    "start": "node ./bin/cli.js",
+    "scan": "node ./bin/cli.js scan",
+    "sbom": "node ./bin/cli.js sbom",
+    "audit": "node ./bin/cli.js audit",
+    "prepack": "node ./scripts/sync-engine.mjs",
+    "postpack": "node ./scripts/clean-engine.mjs",
+    "check": "node --check ./bin/cli.js && node --check ./src/cli.js && node --check ./src/index.js && node --check ./src/engine-loader.js && node --check ./scripts/sync-engine.mjs && node --check ./scripts/clean-engine.mjs",
+    "test": "node --test test/*.test.js"
+  }
+}
