@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { buildPoolConfig } from '../config/database.js';
+import { sanitizeLogMessage } from '../utils/logSanitizer.js';
 import { DEFAULT_MIGRATIONS_DIR, runMigrations } from './migrate.js';
 
 const { Pool } = pg;
@@ -26,7 +27,7 @@ export function createDatabasePool(configOrUrl) {
   const pool = new Pool(poolConfig);
 
   pool.on('error', (err) => {
-    console.error('[backend:db] Unexpected idle client error:', err?.message || 'PostgreSQL pool error');
+    console.error('[backend:db] Unexpected idle client error:', sanitizeLogMessage(err || 'PostgreSQL pool error'));
   });
 
   return pool;
@@ -78,7 +79,29 @@ export async function initializeDatabase(configOrUrl, options = {}) {
     await pool.query('SELECT 1 AS ok');
 
     if (options.runMigrations !== false) {
-      await runMigrations(pool, options.migrationsDir || DEFAULT_MIGRATIONS_DIR);
+      const migrationsDir = options.migrationsDir || DEFAULT_MIGRATIONS_DIR;
+      const isConfigWithDirect =
+        typeof configOrUrl === 'object' &&
+        configOrUrl !== null &&
+        typeof configOrUrl.directDatabaseUrl === 'string' &&
+        configOrUrl.directDatabaseUrl &&
+        configOrUrl.directDatabaseUrl !== configOrUrl.databaseUrl;
+
+      if (isConfigWithDirect) {
+        const migrationPool = createDatabasePool({
+          ...configOrUrl,
+          databaseUrl: configOrUrl.directDatabaseUrl,
+          dbSsl: undefined,
+          dbPoolMax: 2,
+        });
+        try {
+          await runMigrations(migrationPool, migrationsDir);
+        } finally {
+          await closeDatabase(migrationPool);
+        }
+      } else {
+        await runMigrations(pool, migrationsDir);
+      }
     }
 
     return pool;
@@ -91,7 +114,7 @@ export async function initializeDatabase(configOrUrl, options = {}) {
       }
     }
     if (err instanceof DatabaseError) throw err;
-    throw new DatabaseError(`Failed to initialize PostgreSQL database: ${err.message}`, err);
+    throw new DatabaseError(`Failed to initialize PostgreSQL database: ${sanitizeLogMessage(err)}`, err);
   }
 }
 
@@ -105,7 +128,7 @@ export async function closeDatabase(pool) {
   try {
     await pool.end();
   } catch (err) {
-    throw new DatabaseError(`Failed to close PostgreSQL pool cleanly: ${err.message}`, err);
+    throw new DatabaseError(`Failed to close PostgreSQL pool cleanly: ${sanitizeLogMessage(err)}`, err);
   }
 }
 

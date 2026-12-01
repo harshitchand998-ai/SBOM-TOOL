@@ -110,9 +110,10 @@ sbom-tool audit ./my-app --baseline ./prev-sbom.cdx.json`,
     }
 
     try {
-      const res = await fetch('/api/auth/me', {
+      const doFetch = window.AgenticConfig ? window.AgenticConfig.apiFetch : fetch;
+      const res = await doFetch('/api/auth/me', {
         method: 'GET',
-        credentials: 'same-origin',
+        credentials: 'include',
         cache: 'no-store',
       });
       if (!res.ok) return;

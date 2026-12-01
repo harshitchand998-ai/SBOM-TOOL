@@ -1,9 +1,11 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { createAuthController } from './controllers/auth.controller.js';
 import { createProjectController } from './controllers/project.controller.js';
 import { createScanController } from './controllers/scan.controller.js';
 import { createAuthMiddleware } from './middleware/auth.middleware.js';
+import { createCorsMiddleware } from './middleware/cors.middleware.js';
 import { createCsrfMiddleware } from './middleware/csrf.middleware.js';
 import { errorHandler, notFoundApiHandler } from './middleware/error.middleware.js';
 import { createRateLimiter } from './middleware/rateLimit.middleware.js';
@@ -15,6 +17,7 @@ import { createProjectService } from './services/project.service.js';
 import { createScanService } from './services/scan.service.js';
 import { createSessionService } from './services/session.service.js';
 import { createUploadMiddleware } from './uploads/upload.middleware.js';
+import { createGoogleOAuthClient } from './utils/googleOAuth.js';
 
 /**
  * Creates and configures the Express 5 application backed by PostgreSQL.
@@ -26,6 +29,7 @@ import { createUploadMiddleware } from './uploads/upload.middleware.js';
  * @param {Function} [deps.scanExecutor]
  * @param {Function} [deps.reportGenerator]
  * @param {object} [deps.scanOptions]
+ * @param {object} [deps.googleOAuthClient]
  * @returns {import('express').Express}
  */
 export function createApp({
@@ -35,19 +39,35 @@ export function createApp({
   scanExecutor,
   reportGenerator,
   scanOptions,
+  googleOAuthClient,
 }) {
   if (!pool) throw new Error('PostgreSQL pool is required to create Express app.');
   if (!config) throw new Error('Configuration object is required to create Express app.');
 
   const app = express();
   app.disable('x-powered-by');
+  if (config.trustProxy !== undefined) {
+    app.set('trust proxy', config.trustProxy);
+  }
+
+  app.locals.isShuttingDown = false;
+
+  const resolvedGoogleOAuth = googleOAuthClient || createGoogleOAuthClient({
+    clientId: config.googleClientId,
+    clientSecret: config.googleClientSecret,
+    callbackUrl: config.googleCallbackUrl,
+  });
 
   const sessionService = createSessionService({
     pool,
     sessionSecret: config.sessionSecret,
     sessionTtlMs: config.sessionTtlMs,
   });
-  const authService = createAuthService({ pool, sessionService });
+  const authService = createAuthService({
+    pool,
+    sessionService,
+    googleOAuthClient: resolvedGoogleOAuth,
+  });
   const projectService = createProjectService({ pool });
   const scanService = createScanService({
     pool,
@@ -57,7 +77,7 @@ export function createApp({
     scanOptions,
   });
 
-  const { requireAuth } = createAuthMiddleware({ sessionService, config });
+  const { attachAuth, requireAuth } = createAuthMiddleware({ sessionService, config });
   const authController = createAuthController({ authService, sessionService, config });
   const projectController = createProjectController({ projectService });
   const scanController = createScanController({ scanService });
@@ -70,19 +90,54 @@ export function createApp({
   });
 
   // Security headers across all HTTP responses
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (
+      config.isProduction &&
+      (req.secure || req.headers['x-forwarded-proto'] === 'https')
+    ) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
 
-  // Parse JSON strictly for JSON routes (leaves multipart/form-data intact for Multer)
+  // Strict origin-validated CORS + JSON parsing + CSRF protection on `/api/*`
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  app.use('/api', createCorsMiddleware(config));
   app.use('/api', express.json({ limit: '100kb' }));
   app.use('/api', createCsrfMiddleware(config));
 
-  // Health endpoint checking PostgreSQL connectivity (zero leaked credentials/paths)
+  // Lightweight process liveness endpoint (transitions to 503 during shutdown)
+  app.get('/api/health/live', (_req, res) => {
+    if (app.locals.isShuttingDown) {
+      return res.status(503).json({
+        status: 'shutting_down',
+        timestamp: new Date().toISOString(),
+      });
+    }
+    return res.status(200).json({
+      status: 'ok',
+      uptimeSeconds: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Readiness health endpoint checking shutdown drain state and PostgreSQL connectivity
   app.get('/api/health', async (_req, res) => {
+    if (app.locals.isShuttingDown) {
+      return res.status(503).json({
+        status: 'shutting_down',
+        database: 'draining',
+        timestamp: new Date().toISOString(),
+      });
+    }
+
     try {
       const { rows } = await pool.query('SELECT 1 AS ok');
       if (!rows[0] || rows[0].ok !== 1) {
@@ -96,6 +151,7 @@ export function createApp({
       return res.status(200).json({
         status: 'ok',
         database: 'connected',
+        uptimeSeconds: Math.floor(process.uptime()),
         timestamp: new Date().toISOString(),
       });
     } catch {
@@ -107,7 +163,7 @@ export function createApp({
     }
   });
 
-  app.use('/api/auth', createAuthRoutes({ authController, requireAuth, authRateLimiter }));
+  app.use('/api/auth', createAuthRoutes({ authController, requireAuth, attachAuth, authRateLimiter }));
 
   app.get('/api/protected', requireAuth, (req, res) => {
     return res.status(200).json({
@@ -131,43 +187,47 @@ export function createApp({
   // Reject unmatched /api routes before static asset fallback
   app.use('/api', notFoundApiHandler);
 
-  // Guard static surface strictly to safe Frontend files
+  // Serve static frontend files when bundled together in unified hosting mode
   const resolvedFrontendDir = path.resolve(config.frontendDir);
-  app.use((req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      return res.status(405).type('text/plain').send('Method Not Allowed');
-    }
+  if (fs.existsSync(resolvedFrontendDir)) {
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return res.status(405).type('text/plain').send('Method Not Allowed');
+      }
 
-    let decodedPath;
-    try {
-      decodedPath = decodeURIComponent(req.path || '/');
-    } catch {
-      return res.status(400).type('text/plain').send('Bad Request');
-    }
+      let decodedPath;
+      try {
+        decodedPath = decodeURIComponent(req.path || '/');
+      } catch {
+        return res.status(400).type('text/plain').send('Bad Request');
+      }
 
-    if (
-      decodedPath.includes('\0') ||
-      decodedPath.includes('..') ||
-      decodedPath.includes('\\') ||
-      /(?:^|\/)\./.test(decodedPath) ||
-      decodedPath === '/serve.js'
-    ) {
-      return res.status(404).type('text/plain').send('404 Not Found');
-    }
+      if (
+        decodedPath.includes('\0') ||
+        decodedPath.includes('..') ||
+        decodedPath.includes('\\') ||
+        /(?:^|\/)\./.test(decodedPath) ||
+        decodedPath === '/serve.js' ||
+        decodedPath === '/package.json' ||
+        decodedPath.startsWith('/scripts/')
+      ) {
+        return res.status(404).type('text/plain').send('404 Not Found');
+      }
 
-    const candidate = path.resolve(resolvedFrontendDir, '.' + (decodedPath === '/' ? '/index.html' : decodedPath));
-    if (candidate !== resolvedFrontendDir && !candidate.startsWith(resolvedFrontendDir + path.sep)) {
-      return res.status(404).type('text/plain').send('404 Not Found');
-    }
+      const candidate = path.resolve(resolvedFrontendDir, '.' + (decodedPath === '/' ? '/index.html' : decodedPath));
+      if (candidate !== resolvedFrontendDir && !candidate.startsWith(resolvedFrontendDir + path.sep)) {
+        return res.status(404).type('text/plain').send('404 Not Found');
+      }
 
-    return next();
-  });
+      return next();
+    });
 
-  app.use(express.static(resolvedFrontendDir, {
-    index: ['index.html'],
-    dotfiles: 'ignore',
-    redirect: false,
-  }));
+    app.use(express.static(resolvedFrontendDir, {
+      index: ['index.html'],
+      dotfiles: 'ignore',
+      redirect: false,
+    }));
+  }
 
   app.use((_req, res) => {
     res.status(404).type('text/plain').send('404 Not Found');

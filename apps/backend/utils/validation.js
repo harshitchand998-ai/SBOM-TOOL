@@ -250,3 +250,82 @@ export function parsePagination(query = {}) {
 
   return { limit: rawLimit, offset: rawOffset };
 }
+
+/**
+ * Validates change-password payload (`currentPassword`, `newPassword`, `confirmNewPassword`).
+ */
+export function validateChangePasswordInput(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new HttpError(400, 'Request body must be a JSON object.', 'INVALID_REQUEST');
+  }
+
+  if (typeof body.currentPassword !== 'string' || body.currentPassword.length === 0) {
+    throw new HttpError(400, 'Current password is required.', 'VALIDATION_ERROR', { field: 'currentPassword' });
+  }
+  if (body.currentPassword.length > 128) {
+    throw new HttpError(400, 'Current password exceeds maximum allowed length.', 'VALIDATION_ERROR', { field: 'currentPassword' });
+  }
+
+  const newPassRes = validatePasswordStrength(body.newPassword);
+  if (!newPassRes.valid) {
+    throw new HttpError(400, newPassRes.error, 'WEAK_PASSWORD', { field: 'newPassword' });
+  }
+
+  if (typeof body.confirmNewPassword !== 'string' || body.confirmNewPassword.length === 0) {
+    throw new HttpError(400, 'Please confirm your new password.', 'VALIDATION_ERROR', { field: 'confirmNewPassword' });
+  }
+  if (newPassRes.value !== body.confirmNewPassword) {
+    throw new HttpError(400, 'New password and confirmation do not match.', 'PASSWORD_MISMATCH', { field: 'confirmNewPassword' });
+  }
+  if (body.currentPassword === newPassRes.value) {
+    throw new HttpError(400, 'New password must be different from your current password.', 'SAME_PASSWORD', { field: 'newPassword' });
+  }
+
+  return {
+    currentPassword: body.currentPassword,
+    newPassword: newPassRes.value,
+  };
+}
+
+/**
+ * Validates initial password setup payload for Google-only accounts.
+ */
+export function validateSetPasswordInput(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new HttpError(400, 'Request body must be a JSON object.', 'INVALID_REQUEST');
+  }
+
+  const newPassRes = validatePasswordStrength(body.newPassword);
+  if (!newPassRes.valid) {
+    throw new HttpError(400, newPassRes.error, 'WEAK_PASSWORD', { field: 'newPassword' });
+  }
+
+  if (typeof body.confirmNewPassword !== 'string' || body.confirmNewPassword.length === 0) {
+    throw new HttpError(400, 'Please confirm your new password.', 'VALIDATION_ERROR', { field: 'confirmNewPassword' });
+  }
+  if (newPassRes.value !== body.confirmNewPassword) {
+    throw new HttpError(400, 'New password and confirmation do not match.', 'PASSWORD_MISMATCH', { field: 'confirmNewPassword' });
+  }
+
+  return {
+    newPassword: newPassRes.value,
+  };
+}
+
+/**
+ * Validates password confirmation payload when linking a Google identity to a local account.
+ */
+export function validateGoogleLinkInput(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new HttpError(400, 'Request body must be a JSON object.', 'INVALID_REQUEST');
+  }
+
+  if (typeof body.password !== 'string' || body.password.length === 0) {
+    throw new HttpError(400, 'Your existing account password is required to link Google.', 'VALIDATION_ERROR', { field: 'password' });
+  }
+  if (body.password.length > 128) {
+    throw new HttpError(400, 'Password exceeds maximum allowed length.', 'VALIDATION_ERROR', { field: 'password' });
+  }
+
+  return { password: body.password };
+}

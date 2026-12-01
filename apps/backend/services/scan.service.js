@@ -3,6 +3,7 @@ import { compareInventories, executeScan, generateReport, ScanStatus } from '@sb
 import { createComparisonRepository } from '../repositories/comparison.repository.js';
 import { createProjectRepository } from '../repositories/project.repository.js';
 import { createScanRepository } from '../repositories/scan.repository.js';
+import { sanitizeLogMessage } from '../utils/logSanitizer.js';
 import {
   cleanupTempProject,
   materializeTempProject,
@@ -116,7 +117,7 @@ export function createScanService({
       maxUploadFiles: config.maxUploadFiles,
     });
 
-    const tempDir = materializeTempProject(sanitizedEntries);
+    const tempDir = materializeTempProject(sanitizedEntries, config?.uploadTempDir);
     const scanId = crypto.randomUUID();
     const now = new Date().toISOString();
 
@@ -254,7 +255,7 @@ export function createScanService({
         });
         await projectRepo.touchUpdatedAt(projectId, userId, new Date().toISOString());
       } catch (dbErr) {
-        console.error('[backend:scan] Failed to persist failure status:', dbErr?.message);
+        console.error('[backend:scan] Failed to persist failure status:', sanitizeLogMessage(dbErr));
       }
     } finally {
       cleanupTempProject(tempDir);

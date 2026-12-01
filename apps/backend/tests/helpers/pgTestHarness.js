@@ -51,11 +51,12 @@ function sanitizeDbName(name) {
  * - Otherwise, bootstraps an ephemeral local PostgreSQL cluster inside `os.tmpdir()` using
  *   `initdb` and `pg_ctl` on an isolated ephemeral TCP port, never touching host/dev databases.
  */
-export async function createIsolatedTestPostgres() {
+export async function createIsolatedTestPostgres(options = {}) {
+  const enableSsl = options?.ssl === true;
   const externalTestUrl = process.env.TEST_DATABASE_URL?.trim();
   const dbName = sanitizeDbName(`sbom_test_${process.pid}_${Math.random().toString(36).slice(2, 10)}`);
 
-  if (externalTestUrl) {
+  if (externalTestUrl && !enableSsl) {
     const baseUrl = new URL(externalTestUrl);
     const adminUrl = new URL(baseUrl.toString());
     adminUrl.pathname = '/postgres';
@@ -126,8 +127,8 @@ export async function createIsolatedTestPostgres() {
       { stdio: 'pipe' }
     );
 
-    const serverOptions = [
-      `-h 127.0.0.1`,
+    const serverOptionsList = [
+      '-h 127.0.0.1',
       `-p ${port}`,
       `-k ${sockDir}`,
       '-c shared_buffers=16MB',
@@ -135,7 +136,41 @@ export async function createIsolatedTestPostgres() {
       '-c fsync=off',
       '-c synchronous_commit=off',
       '-c full_page_writes=off',
-    ].join(' ');
+    ];
+
+    if (enableSsl) {
+      const keyPath = path.join(dataDir, 'server.key');
+      const crtPath = path.join(dataDir, 'server.crt');
+      execFileSync(
+        'openssl',
+        [
+          'req',
+          '-new',
+          '-x509',
+          '-days',
+          '1',
+          '-nodes',
+          '-out',
+          crtPath,
+          '-keyout',
+          keyPath,
+          '-subj',
+          '/CN=127.0.0.1',
+          '-addext',
+          'subjectAltName=IP:127.0.0.1,DNS:localhost',
+        ],
+        { stdio: 'pipe' }
+      );
+      fs.chmodSync(keyPath, 0o600);
+      fs.writeFileSync(
+        path.join(dataDir, 'pg_hba.conf'),
+        ['local all all trust', 'hostssl all all 127.0.0.1/32 trust', 'hostssl all all ::1/128 trust'].join('\n') + '\n',
+        'utf8'
+      );
+      serverOptionsList.push('-c ssl=on', '-c ssl_cert_file=server.crt', '-c ssl_key_file=server.key');
+    }
+
+    const serverOptions = serverOptionsList.join(' ');
 
     execFileSync(
       pgCtlBin,
@@ -145,6 +180,7 @@ export async function createIsolatedTestPostgres() {
 
     const adminClient = new Client({
       connectionString: `postgresql://postgres@127.0.0.1:${port}/postgres`,
+      ...(enableSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
     await adminClient.connect();
     try {
@@ -155,6 +191,7 @@ export async function createIsolatedTestPostgres() {
 
     return {
       databaseUrl: `postgresql://postgres@127.0.0.1:${port}/${dbName}`,
+      sslEnabled: enableSsl,
       cleanup: async () => {
         process.removeListener('exit', syncStop);
         syncStop();

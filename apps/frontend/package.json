@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "start": "node serve.js",
-    "check": "node --check serve.js && node --check assets/app.js && node --check assets/dashboard.js && node --check assets/scene.js"
+    "configure": "node scripts/write-runtime-config.mjs",
+    "check": "node --check serve.js && node --check scripts/write-runtime-config.mjs && node --check assets/config.js && node --check assets/app.js && node --check assets/dashboard.js && node --check assets/scene.js && node --check assets/passwordToggle.js"
   },
   "license": "MIT"
 }

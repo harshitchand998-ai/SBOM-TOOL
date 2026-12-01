@@ -1,4 +1,5 @@
 import multer from 'multer';
+import { sanitizeLogMessage } from '../utils/logSanitizer.js';
 import { HttpError } from '../utils/validation.js';
 
 const DEFAULT_CODES_BY_STATUS = {
@@ -85,7 +86,7 @@ export function errorHandler(err, _req, res, _next) {
     return res.status(err.statusCode).json(payload);
   }
 
-  // Handle common PostgreSQL input/constraint errors cleanly if uncaught downstream
+  // Handle common PostgreSQL input/constraint/availability errors cleanly without leaking SQL or URIs
   if (err?.code === '22P02') {
     return res.status(400).json({
       success: false,
@@ -94,7 +95,39 @@ export function errorHandler(err, _req, res, _next) {
     });
   }
 
-  console.error('[backend:error]', err?.message || 'Unexpected internal error');
+  if (err?.code === '57014' || /query read timeout/i.test(String(err?.message || ''))) {
+    console.error('[backend:db:timeout]', sanitizeLogMessage(err));
+    return res.status(504).json({
+      success: false,
+      error: 'Database query timed out. Please retry.',
+      code: 'QUERY_TIMEOUT',
+    });
+  }
+
+  const transientDbCodes = new Set([
+    '08000',
+    '08001',
+    '08003',
+    '08004',
+    '08006',
+    '53300',
+    '57P01',
+    '57P02',
+    '57P03',
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'ETIMEDOUT',
+  ]);
+  if (err?.name === 'DatabaseError' || transientDbCodes.has(err?.code)) {
+    console.error('[backend:db:unavailable]', sanitizeLogMessage(err));
+    return res.status(503).json({
+      success: false,
+      error: 'Database service temporarily unavailable. Please retry shortly.',
+      code: 'DATABASE_UNAVAILABLE',
+    });
+  }
+
+  console.error('[backend:error]', sanitizeLogMessage(err || 'Unexpected internal error'));
 
   return res.status(500).json({
     success: false,

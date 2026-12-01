@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config/env.js';
+import { sanitizeLogMessage } from '../utils/logSanitizer.js';
 import { closeDatabase, createDatabasePool } from './connection.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -11,8 +12,9 @@ export const DEFAULT_MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 const MIGRATION_ADVISORY_LOCK_ID = 784512903;
 
 /**
- * Applies pending numbered `.sql` migrations inside PostgreSQL transactions
- * protected by an advisory lock to prevent concurrent startup races.
+ * Applies pending numbered `.sql` migrations atomically inside a PostgreSQL transaction
+ * protected by `pg_advisory_xact_lock`, making concurrent startup safe across both
+ * direct PostgreSQL connections and transaction-mode poolers (such as Neon `-pooler`).
  *
  * @param {import('pg').Pool} pool
  * @param {string} [migrationsDir=DEFAULT_MIGRATIONS_DIR]
@@ -24,11 +26,10 @@ export async function runMigrations(pool, migrationsDir = DEFAULT_MIGRATIONS_DIR
   }
 
   const client = await pool.connect();
-  let lockAcquired = false;
 
   try {
-    await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_ADVISORY_LOCK_ID]);
-    lockAcquired = true;
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_ADVISORY_LOCK_ID]);
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -39,6 +40,7 @@ export async function runMigrations(pool, migrationsDir = DEFAULT_MIGRATIONS_DIR
     `);
 
     if (!fs.existsSync(migrationsDir)) {
+      await client.query('COMMIT');
       return [];
     }
 
@@ -59,30 +61,24 @@ export async function runMigrations(pool, migrationsDir = DEFAULT_MIGRATIONS_DIR
       const fullPath = path.join(migrationsDir, fileName);
       const sql = fs.readFileSync(fullPath, 'utf8');
 
-      await client.query('BEGIN');
-      try {
-        await client.query(sql);
-        await client.query(
-          'INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, NOW())',
-          [version, fileName]
-        );
-        await client.query('COMMIT');
-        newlyApplied.push(version);
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      }
+      await client.query(sql);
+      await client.query(
+        'INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, NOW())',
+        [version, fileName]
+      );
+      newlyApplied.push(version);
     }
 
+    await client.query('COMMIT');
     return newlyApplied;
-  } finally {
-    if (lockAcquired) {
-      try {
-        await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_ADVISORY_LOCK_ID]);
-      } catch {
-        // ignore unlock failures on broken connection
-      }
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // ignore rollback errors on broken connections
     }
+    throw err;
+  } finally {
     client.release();
   }
 }
@@ -92,7 +88,15 @@ if (isDirectExecution) {
   let pool = null;
   try {
     const config = loadConfig();
-    pool = createDatabasePool(config);
+    const migrationConfig = config.directDatabaseUrl
+      ? {
+          ...config,
+          databaseUrl: config.directDatabaseUrl,
+          dbSsl: undefined,
+          dbPoolMax: 2,
+        }
+      : config;
+    pool = createDatabasePool(migrationConfig);
     const applied = await runMigrations(pool);
     console.log(
       applied.length > 0
@@ -100,7 +104,7 @@ if (isDirectExecution) {
         : 'PostgreSQL schema is already up to date.'
     );
   } catch (err) {
-    console.error(`PostgreSQL migration failed: ${err.message}`);
+    console.error(`PostgreSQL migration failed: ${sanitizeLogMessage(err)}`);
     process.exitCode = 1;
   } finally {
     await closeDatabase(pool);

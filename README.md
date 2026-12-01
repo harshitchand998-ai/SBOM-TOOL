@@ -37,6 +37,7 @@ An enterprise-ready, zero-runtime-dependency JavaScript engine and command-line 
   - [Monorepo Structure](#monorepo-structure)
   - [Full-Stack Web Platform (Backend + PostgreSQL + Frontend)](#full-stack-web-platform-backend--postgresql--frontend)
   - [Environment Configuration](#environment-configuration)
+  - [Authentication, Google OAuth Setup & Password Management](#authentication-google-oauth-setup--password-management)
   - [Database Setup & Migrations](#database-setup--migrations)
   - [Packaging & Standalone Tarball Verification](#packaging--standalone-tarball-verification)
 - [Test Execution](#test-execution)
@@ -614,17 +615,57 @@ Key environment variables (loaded automatically from root `.env` by `apps/backen
 - `DATABASE_URL` — PostgreSQL connection string (e.g. `postgresql://postgres:password@localhost:5432/sbom_tool`)
 - `SESSION_SECRET` — HMAC secret for HTTP-only session cookies (`>= 32` characters recommended)
 - `PORT` / `HOST` — Server bind address (defaults: `127.0.0.1:3000`)
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_CALLBACK_URL` — Google OAuth 2.0 / OIDC credentials (never commit to Git)
 - `MAX_UPLOAD_SIZE_MB` / `MAX_UPLOAD_FILES` — Upload limits for npm manifest/lockfile folders
+
+### Authentication, Google OAuth Setup & Password Management
+
+The web platform supports both **email/password authentication** (Node.js `crypto.scrypt` salted password hashing + HMAC-SHA256 HTTP-only PostgreSQL sessions) and **Google OAuth 2.0 / OpenID Connect Sign-In**:
+
+- **Email & Password + Password Visibility**: Sign up, sign in, and change/set password forms include accessible Show/Hide password toggles and enforce password complexity (minimum 8 characters, at least one letter and one number/symbol).
+- **Google OAuth Security & Account Linking**: Uses Authorization Code flow with PKCE (`S256`), HMAC-signed `HttpOnly; SameSite=Lax` OAuth `state` cookies, and cryptographic RS256 ID token verification (`iss`, `aud`, `exp`, `nonce`, and `email_verified === true`) against Google JWKS. Pre-existing email/password accounts never auto-merge solely on email match — users must verify their existing local password (`POST /api/auth/google/link`) before linking a Google identity.
+- **Account Settings (`Account & Security`)**:
+  - Local/hybrid accounts can change their password (`POST /api/auth/change-password`), automatically invalidating all other active sessions.
+  - Passwordless Google accounts see a **Set Password** workflow (`POST /api/auth/set-password`) gated by fresh Google identity verification while preserving Google Sign-In.
+
+#### Step-by-Step Google OAuth Setup
+
+1. **Create a Google OAuth application in Google Cloud Console**:
+   - Open Google Cloud Console → **APIs & Services** → **Credentials** (configure the **OAuth consent screen** first if prompted).
+   - Click **Create Credentials** → **OAuth client ID** → select **Web application**.
+2. **Configure Authorized JavaScript Origin & Redirect URI**:
+   - Under **Authorized JavaScript origins**, add your app origin (e.g. `http://127.0.0.1:3000` or `http://localhost:3000`).
+   - Under **Authorized redirect URIs**, add the exact backend callback URL matching your host/port:
+     `http://127.0.0.1:3000/api/auth/google/callback`
+3. **Add Google credentials to `.env`**:
+   Copy `.env.example` to root `.env` (never commit `.env` or secrets to Git) and fill in:
+   ```env
+   GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=your-client-secret
+   GOOGLE_CALLBACK_URL=http://127.0.0.1:3000/api/auth/google/callback
+   ```
+4. **Run database migrations**:
+   ```bash
+   npm run db:migrate
+   ```
+   This idempotently applies `004_google_oauth.sql` (`google_id`, `profile_image`, `auth_provider`, `email_verified`, nullable `password_hash`, and session re-authentication metadata) without touching existing users or scan data.
+5. **Start the application**:
+   ```bash
+   npm start
+   ```
+6. **Test Google authentication**:
+   - Open `http://127.0.0.1:3000/login.html` in Chrome and click **Continue with Google**.
+   - Approve consent on Google, confirm landing on `/dashboard.html`, open **Account Settings** (masthead user pill) to test **Set Password**, or sign in cleanly using email/password linking when testing pre-existing accounts.
 
 ### Database Setup & Migrations
 
-Ensure PostgreSQL (`15+` recommended) is running and apply pending SQL migrations (`001_initial_auth.sql`, `002_projects_scans.sql`, `003_scan_comparisons.sql`) idempotently:
+Ensure PostgreSQL (`15+` recommended) is running locally (or configure [Neon PostgreSQL](docs/NEON_DATABASE_MIGRATION.md)) and apply pending SQL migrations (`001_initial_auth.sql`, `002_projects_and_scans.sql`, `003_scan_comparisons.sql`, `004_google_oauth.sql`) idempotently:
 
 ```bash
 npm run db:migrate
 ```
 
-Migrations use `pg_advisory_lock` and the `schema_migrations` table, so re-running `npm run db:migrate` on an already migrated database leaves existing projects, scans, and comparisons untouched.
+Migrations use `pg_advisory_xact_lock` inside a PostgreSQL transaction tracked in `schema_migrations`, so re-running `npm run db:migrate` works safely across both local PostgreSQL and Neon (`-pooler` / direct) while leaving existing users, projects, scans, and comparisons untouched. See [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md) and [docs/NEON_DATABASE_MIGRATION.md](docs/NEON_DATABASE_MIGRATION.md) for production hosting guides.
 
 ### Packaging & Standalone Tarball Verification
 
@@ -652,7 +693,7 @@ npm run pack:cli
 # Core engine + CLI tests (655 tests across 21 suites):
 npm test
 
-# PostgreSQL backend integration, auth, upload, scan & comparison tests (31 tests):
+# PostgreSQL backend integration, OAuth, password, upload, scan & comparison tests:
 npm run test:backend
 
 # Real Google Chrome + Playwright end-to-end tests:

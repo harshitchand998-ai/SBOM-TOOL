@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { buildPoolConfig } from '../config/database.js';
+import { buildPoolConfig, isPooledPostgresUrl } from '../config/database.js';
 import { loadConfig } from '../config/env.js';
 import {
   closeDatabase,
@@ -13,11 +13,13 @@ import {
   withTransaction,
 } from '../database/connection.js';
 import { runMigrations } from '../database/migrate.js';
+import { errorHandler } from '../middleware/error.middleware.js';
 import { createComparisonRepository } from '../repositories/comparison.repository.js';
 import { createProjectRepository } from '../repositories/project.repository.js';
 import { createScanRepository } from '../repositories/scan.repository.js';
 import { createUserRepository } from '../repositories/user.repository.js';
 import { createSessionService } from '../services/session.service.js';
+import { sanitizeLogMessage } from '../utils/logSanitizer.js';
 import { createIsolatedTestPostgres, resetDatabaseTables, TEST_SECRET } from './helpers/pgTestHarness.js';
 
 describe('PostgreSQL database, schema migrations, and repositories', () => {
@@ -72,7 +74,7 @@ describe('PostgreSQL database, schema migrations, and repositories', () => {
     );
     assert.deepEqual(
       rows.map((r) => r.version),
-      ['001', '002', '003']
+      ['001', '002', '003', '004']
     );
 
     const tmpMigrations = fs.mkdtempSync(path.join(os.tmpdir(), 'sbom-mig-bad-'));
@@ -85,7 +87,7 @@ describe('PostgreSQL database, schema migrations, and repositories', () => {
       const { rows: afterFailed } = await pool.query(
         'SELECT version FROM schema_migrations ORDER BY version ASC'
       );
-      assert.deepEqual(afterFailed.map((r) => r.version), ['001', '002', '003']);
+      assert.deepEqual(afterFailed.map((r) => r.version), ['001', '002', '003', '004']);
     } finally {
       fs.rmSync(tmpMigrations, { recursive: true, force: true });
     }
@@ -408,5 +410,191 @@ describe('PostgreSQL database, schema migrations, and repositories', () => {
     // Deleting scan2 cascades removal of comparison row
     await pool.query('DELETE FROM scans WHERE id = $1', [scan2]);
     assert.equal(await cmpRepo.findByIdAndUser(saved.id, userId), null);
+  });
+
+  it('supports Neon pooled and direct DATABASE_URL parsing, SSL flags, PgBouncer safety, and secret sanitization', () => {
+    const neonPooled =
+      'postgresql://neondb_owner:neon_secret_pw@ep-cool-rain-12345-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require';
+    const neonDirect =
+      'postgresql://neondb_owner:neon_secret_pw@ep-cool-rain-12345.us-east-2.aws.neon.tech/neondb?sslmode=verify-full';
+
+    assert.equal(isPooledPostgresUrl(new URL(neonPooled)), true);
+    assert.equal(isPooledPostgresUrl(new URL(neonDirect)), false);
+
+    const neonCfg = loadConfig({
+      skipDotEnv: true,
+      nodeEnv: 'production',
+      sessionSecret: 'prod_secret_at_least_32_characters_long_for_neon_tests',
+      databaseUrl: neonPooled,
+      directDatabaseUrl: neonDirect,
+      dbPoolMax: 12,
+      dbConnectionTimeoutMs: 20_000,
+    });
+
+    assert.equal(neonCfg.dbSsl, true);
+    assert.equal(neonCfg.dbSslRejectUnauthorized, true);
+    assert.equal(neonCfg.directDatabaseUrl, neonDirect);
+    assert.equal(neonCfg.dbConnectionTimeoutMs, 20_000);
+
+    const pooledPoolCfg = buildPoolConfig(neonCfg);
+    assert.equal(pooledPoolCfg.connectionString, neonPooled);
+    assert.deepEqual(pooledPoolCfg.ssl, { rejectUnauthorized: true });
+    assert.equal(pooledPoolCfg.max, 12);
+    assert.equal(pooledPoolCfg.connectionTimeoutMillis, 20_000);
+    assert.equal(pooledPoolCfg.keepAlive, true);
+    assert.equal(pooledPoolCfg.query_timeout, 30_000);
+    // Must NOT emit startup `statement_timeout` through Neon PgBouncer `-pooler`
+    assert.equal(pooledPoolCfg.statement_timeout, undefined);
+
+    // Direct URI preserves startup statement_timeout alongside TLS verification
+    const directPoolCfg = buildPoolConfig(neonDirect);
+    assert.deepEqual(directPoolCfg.ssl, { rejectUnauthorized: true });
+    assert.equal(directPoolCfg.statement_timeout, 30_000);
+    assert.equal(directPoolCfg.query_timeout, 30_000);
+
+    // Explicitly unverified TLS strips conflicting `sslmode=require` so pg honors rejectUnauthorized=false
+    const unverifiedCfg = buildPoolConfig({
+      databaseUrl: neonPooled,
+      dbSsl: true,
+      dbSslRejectUnauthorized: false,
+    });
+    assert.deepEqual(unverifiedCfg.ssl, { rejectUnauthorized: false });
+    assert.equal(unverifiedCfg.connectionString.includes('sslmode='), false);
+
+    // DIRECT_DATABASE_URL validation never leaks password
+    const leaked = 'direct_pw_never_leak_999';
+    assert.throws(
+      () =>
+        loadConfig({
+          skipDotEnv: true,
+          databaseUrl: neonPooled,
+          directDatabaseUrl: `mysql://admin:${leaked}@host.neon.tech/neondb`,
+        }),
+      (err) => /DIRECT_DATABASE_URL|Unsupported database protocol/i.test(err.message) && !err.message.includes(leaked)
+    );
+
+    const sanitized = sanitizeLogMessage(`Connect error for ${neonPooled}`);
+    assert.equal(sanitized.includes('neon_secret_pw'), false);
+    assert.equal(sanitized.includes('***@'), true);
+  });
+
+  it('connects over real encrypted PostgreSQL TLS, runs fresh migrations, verifies tables/indexes, and pools concurrently', async () => {
+    const tlsCluster = await createIsolatedTestPostgres({ ssl: true });
+    let tlsPool = null;
+    try {
+      // Non-SSL connection must be rejected by hostssl PostgreSQL cluster
+      await assert.rejects(
+        () => initializeDatabase(`${tlsCluster.databaseUrl}?sslmode=disable`, { runMigrations: false }),
+        (err) => err instanceof DatabaseError && !err.message.includes('postgres@')
+      );
+
+      // Strict cert validation must reject untrusted self-signed cert
+      await assert.rejects(
+        () =>
+          initializeDatabase({
+            databaseUrl: `${tlsCluster.databaseUrl}?sslmode=require`,
+            dbSsl: true,
+            dbSslRejectUnauthorized: true,
+            dbConnectionTimeoutMs: 5000,
+          }),
+        (err) => err instanceof DatabaseError
+      );
+
+      // Encrypted TLS connection succeeds and uses directDatabaseUrl for fresh schema migrations 001-004 + SELECT ssl_is_used()
+      tlsPool = await initializeDatabase({
+        databaseUrl: `${tlsCluster.databaseUrl}?sslmode=require&application_name=runtime`,
+        directDatabaseUrl: `${tlsCluster.databaseUrl}?sslmode=require`,
+        dbSsl: true,
+        dbSslRejectUnauthorized: false,
+        dbPoolMax: 4,
+      });
+
+      const sslCheck = await tlsPool.query(
+        'SELECT ssl AS using_ssl, version AS tls_version FROM pg_stat_ssl WHERE pid = pg_backend_pid()'
+      );
+      assert.equal(sslCheck.rows[0]?.using_ssl, true);
+      assert.match(String(sslCheck.rows[0]?.tls_version || ''), /^TLSv/i);
+
+      const tablesRes = await tlsPool.query(
+        `SELECT table_name
+         FROM information_schema.tables
+         WHERE table_schema = 'public'
+         ORDER BY table_name ASC`
+      );
+      assert.deepEqual(
+        tablesRes.rows.map((r) => r.table_name),
+        ['projects', 'scan_comparisons', 'scan_results', 'scans', 'schema_migrations', 'sessions', 'users']
+      );
+
+      const idxRes = await tlsPool.query(
+        `SELECT indexname
+         FROM pg_indexes
+         WHERE schemaname = 'public' AND indexname LIKE 'idx_%'
+         ORDER BY indexname ASC`
+      );
+      assert.deepEqual(idxRes.rows.map((r) => r.indexname), [
+        'idx_projects_user_id',
+        'idx_projects_user_updated',
+        'idx_scan_comparisons_pair',
+        'idx_scan_comparisons_project_created',
+        'idx_scan_comparisons_source_scan',
+        'idx_scan_comparisons_target_scan',
+        'idx_scan_results_scan_id',
+        'idx_scans_project_created',
+        'idx_scans_status',
+        'idx_scans_user_created',
+        'idx_sessions_expires_at',
+        'idx_sessions_token_hash',
+        'idx_sessions_user_id',
+        'idx_users_auth_provider',
+        'idx_users_email_lower',
+        'idx_users_google_id',
+      ]);
+
+      // Exercise concurrent pooled queries safely
+      const concurrent = await Promise.all(
+        Array.from({ length: 8 }, (_, idx) => tlsPool.query('SELECT $1::int AS n, pg_backend_pid() AS pid', [idx]))
+      );
+      assert.equal(concurrent.length, 8);
+      assert.deepEqual(
+        concurrent.map((r) => r.rows[0].n),
+        [0, 1, 2, 3, 4, 5, 6, 7]
+      );
+    } finally {
+      await closeDatabase(tlsPool);
+      await tlsCluster.cleanup();
+    }
+  });
+
+  it('maps transient PostgreSQL availability and query timeout errors to safe HTTP 503/504 responses', () => {
+    function captureErrorResponse(err) {
+      const payload = {};
+      const res = {
+        headersSent: false,
+        statusCode: 200,
+        status(code) {
+          this.statusCode = code;
+          return this;
+        },
+        json(body) {
+          Object.assign(payload, body);
+          return this;
+        },
+      };
+      errorHandler(err, {}, res, () => {});
+      return { status: res.statusCode, body: payload };
+    }
+
+    const adminShutdown = captureErrorResponse(Object.assign(new Error('terminating connection due to administrator command'), { code: '57P01' }));
+    assert.equal(adminShutdown.status, 503);
+    assert.equal(adminShutdown.body.code, 'DATABASE_UNAVAILABLE');
+
+    const dbErr = captureErrorResponse(new DatabaseError('connection terminated unexpectedly'));
+    assert.equal(dbErr.status, 503);
+    assert.equal(dbErr.body.code, 'DATABASE_UNAVAILABLE');
+
+    const canceled = captureErrorResponse(Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }));
+    assert.equal(canceled.status, 504);
+    assert.equal(canceled.body.code, 'QUERY_TIMEOUT');
   });
 });

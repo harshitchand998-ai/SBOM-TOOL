@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import { createSessionRepository } from '../repositories/session.repository.js';
 
+function normalizeTimestamp(value) {
+  if (!value) return null;
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
 /**
  * Creates a server-managed session service backed by PostgreSQL.
  * Raw session tokens exist only in browser HTTP-only cookies; PostgreSQL stores
@@ -28,8 +33,16 @@ export function createSessionService({ pool, sessionSecret, sessionTtlMs }) {
 
   /**
    * Creates a new persisted session for `userId` and returns `{ rawToken, session }`.
+   * Accepts an optional numeric TTL override (backward-compatible) or options object.
    */
-  async function createSession(userId, customTtlMs = sessionTtlMs) {
+  async function createSession(userId, optionsOrTtl = sessionTtlMs) {
+    const opts = typeof optionsOrTtl === 'number'
+      ? { customTtlMs: optionsOrTtl }
+      : (optionsOrTtl || {});
+    const customTtlMs = opts.customTtlMs ?? sessionTtlMs;
+    const authMethod = opts.authMethod || 'password';
+    const reauthExpiresAt = opts.reauthExpiresAt ?? null;
+
     const id = crypto.randomUUID();
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = hashToken(rawToken);
@@ -41,6 +54,8 @@ export function createSessionService({ pool, sessionSecret, sessionTtlMs }) {
       id,
       userId,
       tokenHash,
+      authMethod,
+      reauthExpiresAt,
       expiresAt,
       createdAt,
     });
@@ -50,6 +65,8 @@ export function createSessionService({ pool, sessionSecret, sessionTtlMs }) {
       session: {
         id,
         userId,
+        authMethod,
+        reauthExpiresAt,
         expiresAt,
         createdAt,
       },
@@ -80,40 +97,52 @@ export function createSessionService({ pool, sessionSecret, sessionTtlMs }) {
       return null;
     }
 
+    const reauthIso = normalizeTimestamp(row.reauth_expires_at);
+    const reauthVerified = Boolean(reauthIso && Date.parse(reauthIso) > Date.now());
+
     return {
       user: {
         id: row.id,
         name: row.name,
         email: row.email,
+        authProvider: row.auth_provider || 'local',
+        hasPassword: Boolean(row.has_password),
+        hasGoogleLinked: Boolean(row.google_id),
+        profileImage: row.profile_image || null,
+        emailVerified: Boolean(row.email_verified),
+        reauthVerified,
       },
       session: {
         id: row.session_id,
         userId: row.user_id,
-        expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : row.expires_at,
-        createdAt: row.session_created_at instanceof Date ? row.session_created_at.toISOString() : row.session_created_at,
+        authMethod: row.auth_method || 'password',
+        reauthExpiresAt: reauthIso,
+        reauthVerified,
+        expiresAt: normalizeTimestamp(row.expires_at),
+        createdAt: normalizeTimestamp(row.session_created_at),
       },
     };
   }
 
-  /**
-   * Revokes a single session using its raw cookie token.
-   */
   async function deleteSessionByToken(rawToken) {
     if (typeof rawToken !== 'string' || !rawToken) return 0;
     const tokenHash = hashToken(rawToken);
     return await sessionRepo.deleteByTokenHash(tokenHash);
   }
 
-  /**
-   * Revokes all sessions belonging to a user.
-   */
   async function deleteUserSessions(userId) {
     return await sessionRepo.deleteByUserId(userId);
   }
 
-  /**
-   * Removes expired sessions from PostgreSQL.
-   */
+  async function deleteOtherUserSessions(userId, keepSessionId) {
+    return await sessionRepo.deleteOtherSessionsByUserId(userId, keepSessionId);
+  }
+
+  async function markSessionReauthenticated(sessionId, ttlMs = 10 * 60 * 1000) {
+    const expiresIso = new Date(Date.now() + ttlMs).toISOString();
+    return await sessionRepo.markSessionReauthenticated(sessionId, expiresIso);
+  }
+
   async function purgeExpiredSessions(referenceDate = new Date()) {
     const cutoff = referenceDate instanceof Date ? referenceDate.toISOString() : String(referenceDate);
     return await sessionRepo.purgeExpired(cutoff);
@@ -125,6 +154,8 @@ export function createSessionService({ pool, sessionSecret, sessionTtlMs }) {
     verifySessionToken,
     deleteSessionByToken,
     deleteUserSessions,
+    deleteOtherUserSessions,
+    markSessionReauthenticated,
     purgeExpiredSessions,
   };
 }

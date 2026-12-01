@@ -13,21 +13,42 @@ function parseOrigin(urlValue) {
 }
 
 /**
- * Enforces same-origin validation on state-changing `/api` requests to defend cookie-based
- * sessions against CSRF attacks while supporting multipart uploads on `/api/projects/:id/scans`.
+ * Enforces same-origin and explicitly trusted cross-origin validation on state-changing
+ * `/api` requests to defend cookie-based sessions against CSRF attacks while supporting
+ * multipart uploads on `/api/projects/:id/scans` and split-origin frontend deployments.
  *
  * @param {object} config
  */
 export function createCsrfMiddleware(config) {
-  const configuredOrigin = parseOrigin(config.appOrigin);
+  const configuredTrustedOrigins = new Set(config.trustedOrigins || []);
 
   return function csrfProtection(req, res, next) {
     if (!STATE_CHANGING_METHODS.has(req.method)) {
       return next();
     }
 
-    const secFetchSite = req.headers['sec-fetch-site'];
-    if (typeof secFetchSite === 'string' && secFetchSite.toLowerCase() === 'cross-site') {
+    const hostHeader = req.get?.('host') || req.headers.host;
+    const protocol = (config.cookieSecure || req.secure || req.headers['x-forwarded-proto'] === 'https')
+      ? 'https'
+      : 'http';
+    const hostOrigin = hostHeader ? parseOrigin(`${protocol}://${hostHeader}`) : null;
+
+    const allowedOrigins = new Set(configuredTrustedOrigins);
+    if (hostOrigin) {
+      allowedOrigins.add(hostOrigin);
+    }
+
+    const originHeader = req.headers.origin;
+    const requestOrigin = originHeader !== undefined ? parseOrigin(originHeader) : null;
+    const secFetchSite = typeof req.headers['sec-fetch-site'] === 'string'
+      ? req.headers['sec-fetch-site'].toLowerCase()
+      : '';
+
+    const isExplicitTrustedCrossOrigin = Boolean(
+      requestOrigin && configuredTrustedOrigins.has(requestOrigin)
+    );
+
+    if (secFetchSite === 'cross-site' && !isExplicitTrustedCrossOrigin) {
       return res.status(403).json({
         success: false,
         error: 'Cross-site state-changing request rejected by CSRF protection.',
@@ -35,16 +56,8 @@ export function createCsrfMiddleware(config) {
       });
     }
 
-    const hostHeader = req.headers.host;
-    const protocol = (config.cookieSecure || req.secure || req.headers['x-forwarded-proto'] === 'https')
-      ? 'https'
-      : 'http';
-    const expectedOrigin = configuredOrigin || (hostHeader ? `${protocol}://${hostHeader}`.toLowerCase() : null);
-
-    const originHeader = req.headers.origin;
     if (originHeader !== undefined) {
-      const requestOrigin = parseOrigin(originHeader);
-      if (!requestOrigin || !expectedOrigin || requestOrigin !== expectedOrigin) {
+      if (!requestOrigin || !allowedOrigins.has(requestOrigin)) {
         return res.status(403).json({
           success: false,
           error: 'Origin mismatch rejected by CSRF protection.',
@@ -53,7 +66,7 @@ export function createCsrfMiddleware(config) {
       }
     } else if (req.headers.referer !== undefined) {
       const refererOrigin = parseOrigin(req.headers.referer);
-      if (!refererOrigin || !expectedOrigin || refererOrigin !== expectedOrigin) {
+      if (!refererOrigin || !allowedOrigins.has(refererOrigin)) {
         return res.status(403).json({
           success: false,
           error: 'Referer mismatch rejected by CSRF protection.',

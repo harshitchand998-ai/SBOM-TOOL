@@ -117,6 +117,41 @@ export function sanitizeUploadRelativePath(rawPath) {
  * @param {{ maxUploadBytes: number, maxUploadFiles: number }} limits
  * @returns {Array<{ relativePath: string, buffer: Buffer, size: number }>}
  */
+const ALLOWED_UPLOAD_MIMETYPES = new Set([
+  '',
+  'application/json',
+  'text/json',
+  'text/plain',
+  'application/octet-stream',
+  'text/yaml',
+  'text/x-yaml',
+  'application/yaml',
+  'application/x-yaml',
+]);
+
+function validateUploadedFileContentAndMime(file, relativePath) {
+  const rawMime = typeof file?.mimetype === 'string'
+    ? file.mimetype.split(';')[0].trim().toLowerCase()
+    : '';
+  if (rawMime && !ALLOWED_UPLOAD_MIMETYPES.has(rawMime)) {
+    throw new HttpError(
+      422,
+      `Unsupported MIME type "${rawMime}" for "${relativePath}". Only npm manifest/lockfile text documents are allowed.`,
+      'UNSUPPORTED_MIME_TYPE'
+    );
+  }
+
+  const fileName = path.posix.basename(relativePath).toLowerCase();
+  const buf = Buffer.isBuffer(file?.buffer) ? file.buffer : Buffer.alloc(0);
+  if (fileName !== 'bun.lockb' && buf.includes(0)) {
+    throw new HttpError(
+      422,
+      `Binary or corrupted content detected inside "${relativePath}".`,
+      'INVALID_FILE_CONTENT'
+    );
+  }
+}
+
 export function validateUploadedFiles(files, rawPathsField, limits) {
   if (!Array.isArray(files) || files.length === 0) {
     throw new HttpError(400, 'At least one project file must be uploaded.', 'NO_FILES_UPLOADED');
@@ -162,6 +197,7 @@ export function validateUploadedFiles(files, rawPathsField, limits) {
 
     const rawPath = providedPaths ? providedPaths[i] : file.originalname;
     const relativePath = sanitizeUploadRelativePath(rawPath);
+    validateUploadedFileContentAndMime(file, relativePath);
     const dedupKey = relativePath.toLowerCase();
 
     if (seenPaths.has(dedupKey)) {
@@ -214,8 +250,12 @@ export function validateUploadedFiles(files, rawPathsField, limits) {
  * @param {Array<{ relativePath: string, buffer: Buffer }>} entries
  * @returns {string} Absolute path to temporary workspace directory.
  */
-export function materializeTempProject(entries) {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sbom-scan-'));
+export function materializeTempProject(entries, baseTempDir = os.tmpdir()) {
+  const rootParent = baseTempDir ? path.resolve(baseTempDir) : os.tmpdir();
+  if (!fs.existsSync(rootParent)) {
+    fs.mkdirSync(rootParent, { recursive: true, mode: 0o700 });
+  }
+  const tempRoot = fs.mkdtempSync(path.join(rootParent, 'sbom-scan-'));
   fs.chmodSync(tempRoot, 0o700);
   const resolvedRoot = path.resolve(tempRoot);
 
@@ -251,6 +291,40 @@ export function cleanupTempProject(tempDir) {
   } catch {
     // best-effort cleanup
   }
+}
+
+/**
+ * Removes stale orphaned temporary `sbom-scan-*` directories left behind by unexpected
+ * process crashes without touching currently active workspaces.
+ *
+ * @param {string} [baseTempDir]
+ * @param {number} [maxAgeMs=21600000]
+ * @returns {number} Count of cleaned directories.
+ */
+export function cleanupOrphanedTempProjects(baseTempDir = os.tmpdir(), maxAgeMs = 6 * 60 * 60 * 1000) {
+  const targetParent = baseTempDir ? path.resolve(baseTempDir) : os.tmpdir();
+  if (!fs.existsSync(targetParent)) return 0;
+
+  let removed = 0;
+  const cutoff = Date.now() - maxAgeMs;
+  try {
+    for (const entry of fs.readdirSync(targetParent, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith('sbom-scan-')) continue;
+      const fullPath = path.join(targetParent, entry.name);
+      try {
+        const stat = fs.statSync(fullPath);
+        if (stat.mtimeMs <= cutoff) {
+          fs.rmSync(fullPath, { recursive: true, force: true });
+          removed++;
+        }
+      } catch {
+        // ignore concurrent deletion
+      }
+    }
+  } catch {
+    return removed;
+  }
+  return removed;
 }
 
 /**

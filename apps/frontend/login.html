@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Sign Up &amp; Sign In — Agentic SBOM Console</title>
-  <meta name="description" content="Sign up or sign in with your email and password to access the CycloneDX 1.7 SBOM scanning dashboard and scan history.">
+  <meta name="description" content="Sign up or sign in with Google or email and password to access the CycloneDX 1.7 SBOM scanning dashboard and scan history.">
+  <meta name="sbom-api-url" content="">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif&family=Onest:wght@400..600&display=swap" rel="stylesheet">
@@ -41,26 +42,63 @@
 
         <div class="auth-alert" id="authError" role="alert"></div>
 
+        <!-- Pending Google Account Link Verification Panel -->
+        <div id="googleLinkPanel" class="oauth-link-panel" hidden>
+          <div class="eyebrow-label" style="margin-bottom:4px; color:var(--cobalt);">VERIFY EXISTING ACCOUNT</div>
+          <h2 style="margin:0 0 6px; font-family:var(--serif); font-size:24px; line-height:1.1; color:var(--ink-strong);">Link Google Sign-In</h2>
+          <p id="googleLinkDesc" style="margin:0 0 12px; font-size:12.5px; line-height:1.5; color:var(--ink-soft);">
+            An existing password account uses this email. Confirm your password to link Google securely.
+          </p>
+          <form id="googleLinkForm" onsubmit="handleGoogleLinkSubmit(event)">
+            <div class="form-field" style="margin-bottom:12px;">
+              <label class="form-label" for="linkAccountPass">Existing Account Password</label>
+              <div class="password-field-wrap">
+                <input type="password" id="linkAccountPass" class="input-field" placeholder="Enter existing password" autocomplete="current-password" required>
+                <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="linkAccountPass" aria-label="Show password" aria-pressed="false">
+                  <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                </button>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="submit" id="confirmGoogleLinkBtn" class="btn btn-dark btn-sm" style="flex:1;">Verify &amp; Link Google</button>
+              <button type="button" id="cancelGoogleLinkBtn" class="btn btn-paper btn-sm" onclick="cancelGoogleLinking()">Cancel</button>
+            </div>
+          </form>
+        </div>
+
         <!-- Sign Up Form -->
         <form id="signUpForm" onsubmit="handleSignUp(event)">
           <div class="form-field">
             <label class="form-label" for="signupName">Full Name</label>
-            <input type="text" id="signupName" class="input-field" placeholder="e.g. Harshit Chand" required>
+            <input type="text" id="signupName" class="input-field" placeholder="e.g. Harshit Chand" autocomplete="name" required>
           </div>
 
           <div class="form-field">
             <label class="form-label" for="signupEmail">Email Address</label>
-            <input type="email" id="signupEmail" class="input-field" placeholder="you@company.com" required>
+            <input type="email" id="signupEmail" class="input-field" placeholder="you@company.com" autocomplete="email" required>
           </div>
 
           <div class="form-field">
             <label class="form-label" for="signupPass">Password (min 8 chars, letters &amp; numbers)</label>
-            <input type="password" id="signupPass" class="input-field" placeholder="Create a strong password" minlength="8" required>
+            <div class="password-field-wrap">
+              <input type="password" id="signupPass" class="input-field" placeholder="Create a strong password" minlength="8" autocomplete="new-password" required>
+              <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="signupPass" aria-label="Show password" aria-pressed="false">
+                <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
           </div>
 
           <div class="form-field" style="margin-bottom:18px;">
             <label class="form-label" for="signupConfirm">Confirm Password</label>
-            <input type="password" id="signupConfirm" class="input-field" placeholder="Re-enter password" minlength="8" required>
+            <div class="password-field-wrap">
+              <input type="password" id="signupConfirm" class="input-field" placeholder="Re-enter password" minlength="8" autocomplete="new-password" required>
+              <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="signupConfirm" aria-label="Show password" aria-pressed="false">
+                <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
           </div>
 
           <button type="submit" id="signUpSubmitBtn" class="btn btn-vermillion" style="width:100%;">
@@ -72,18 +110,40 @@
         <form id="signInForm" style="display:none;" onsubmit="handleSignIn(event)">
           <div class="form-field">
             <label class="form-label" for="signinEmail">Email Address</label>
-            <input type="email" id="signinEmail" class="input-field" placeholder="you@company.com" required>
+            <input type="email" id="signinEmail" class="input-field" placeholder="you@company.com" autocomplete="email" required>
           </div>
 
           <div class="form-field" style="margin-bottom:16px;">
             <label class="form-label" for="signinPass">Password</label>
-            <input type="password" id="signinPass" class="input-field" placeholder="Enter your password" required>
+            <div class="password-field-wrap">
+              <input type="password" id="signinPass" class="input-field" placeholder="Enter your password" autocomplete="current-password" required>
+              <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="signinPass" aria-label="Show password" aria-pressed="false">
+                <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
           </div>
 
           <button type="submit" id="signInSubmitBtn" class="btn btn-dark" style="width:100%;">
             Sign In &amp; Open Dashboard →
           </button>
         </form>
+
+        <div id="googleOAuthBlock">
+          <div class="auth-divider"><span>or</span></div>
+          <button type="button" id="googleAuthBtn" class="btn-google" onclick="handleGoogleSignIn()" aria-label="Continue with Google">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.88Z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.01c-1.07.72-2.45 1.16-4.06 1.16-3.12 0-5.77-2.11-6.72-4.96H1.28v3.1A12 12 0 0 0 12 24Z"/>
+              <path fill="#FBBC05" d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1Z"/>
+              <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.85 3.6-4.97 6.72-4.97Z"/>
+            </svg>
+            <span id="googleAuthBtnLabel">Continue with Google</span>
+          </button>
+          <div class="oauth-config-hint" id="googleConfigHint" hidden>
+            Google Sign-In requires <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, and <code>GOOGLE_CALLBACK_URL</code> in <code>.env</code>.
+          </div>
+        </div>
 
         <div class="paper-card-inset" style="margin-top:16px; display:flex; align-items:center; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:11px; color:var(--ink-mute);">
           <span>■ Server HTTP-only cookie session</span>
@@ -102,8 +162,9 @@
   </main>
 
   <script src="assets/scene.js"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/passwordToggle.js"></script>
   <script>
-    // Remove legacy insecure client-side auth entries if present
     try {
       localStorage.removeItem('sbom_accounts_v1');
       localStorage.removeItem('sbom_auth_session_v1');
@@ -112,25 +173,47 @@
       // ignore storage access issues
     }
 
+    const OAUTH_ERROR_MESSAGES = {
+      access_denied: 'Google sign-in was cancelled before completion.',
+      invalid_state: 'Security check failed (invalid or expired OAuth state). Please try again.',
+      missing_code: 'Google did not return an authorization code. Please try again.',
+      unverified_email: 'Your Google account email must be verified to sign in.',
+      token_expired: 'Google identity token expired. Please sign in again.',
+      invalid_token: 'Google identity token verification failed.',
+      invalid_nonce: 'Security check failed (nonce mismatch). Please try again.',
+      identity_conflict: 'This email is already associated with another Google identity.',
+      duplicate_identity: 'This Google account is already registered to another user.',
+      identity_mismatch: 'Signed-in Google account did not match your session account.',
+      link_conflict: 'Account linking requires password verification on your local account.',
+      not_configured: 'Google OAuth is not configured on this server yet.',
+      oauth_failed: 'Google authentication failed. Please try again or use email and password.',
+    };
+
+    let currentAuthMode = 'signup';
+    let googleOAuthAvailable = true;
+
     function showAuthNotice(msg, isSuccess = false) {
       const box = document.getElementById('authError');
       if (!box) return;
       if (!msg) {
         box.textContent = '';
-        box.classList.remove('show');
-        box.style.background = '';
-        box.style.color = '';
+        box.classList.remove('show', 'auth-alert-success');
         return;
       }
       box.textContent = msg;
-      box.style.background = isSuccess ? 'var(--moss-bg)' : '';
-      box.style.color = isSuccess ? 'var(--moss)' : '';
+      box.classList.toggle('auth-alert-success', Boolean(isSuccess));
       box.classList.add('show');
     }
 
     function switchAuthMode(mode) {
       showAuthNotice('');
-      const isSignup = mode !== 'signin';
+      const linkPanel = document.getElementById('googleLinkPanel');
+      if (linkPanel) linkPanel.hidden = true;
+      const oauthBlock = document.getElementById('googleOAuthBlock');
+      if (oauthBlock) oauthBlock.hidden = false;
+
+      currentAuthMode = mode === 'signin' ? 'signin' : 'signup';
+      const isSignup = currentAuthMode !== 'signin';
       document.getElementById('signUpForm').style.display = isSignup ? 'block' : 'none';
       document.getElementById('signInForm').style.display = isSignup ? 'none' : 'block';
       document.getElementById('tabSignUp').classList.toggle('active', isSignup);
@@ -139,8 +222,97 @@
       document.getElementById('tabSignIn').setAttribute('aria-selected', String(!isSignup));
       document.getElementById('authHeading').textContent = isSignup ? 'Create Security Account' : 'Welcome Back';
       document.getElementById('authSubtitle').innerHTML = isSignup
-        ? 'Sign up with your email and password to launch the <span class="brush-underline">SBOM Scan Dashboard</span> and track scan history.'
-        : 'Sign in with your registered email and password to view <span class="brush-underline">older scans</span> or run a new folder scan.';
+        ? 'Sign up with Google or email and password to launch the <span class="brush-underline">SBOM Scan Dashboard</span>.'
+        : 'Sign in with Google or your registered email to view <span class="brush-underline">older scans</span> or scan projects.';
+    }
+
+    function showGoogleLinkVerificationPanel(email) {
+      const linkPanel = document.getElementById('googleLinkPanel');
+      const descEl = document.getElementById('googleLinkDesc');
+      const oauthBlock = document.getElementById('googleOAuthBlock');
+      document.getElementById('signUpForm').style.display = 'none';
+      document.getElementById('signInForm').style.display = 'none';
+      if (oauthBlock) oauthBlock.hidden = true;
+      if (descEl) {
+        descEl.textContent = `An existing account for ${email} uses a password. Enter that password below to link your Google account safely.`;
+      }
+      if (linkPanel) linkPanel.hidden = false;
+      document.getElementById('authHeading').textContent = 'Link Google Account';
+      document.getElementById('linkAccountPass')?.focus();
+    }
+
+    const apiUrl = (path) => (window.AgenticConfig ? window.AgenticConfig.apiUrl(path) : path);
+    const apiFetch = (path, opts) => (window.AgenticConfig
+      ? window.AgenticConfig.apiFetch(path, opts)
+      : fetch(path, { credentials: 'include', cache: 'no-store', ...opts }));
+
+    async function cancelGoogleLinking() {
+      try {
+        await apiFetch('/api/auth/google/link/cancel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+      } catch {
+        // ignore cancel cleanup errors
+      }
+      document.getElementById('googleLinkForm')?.reset();
+      switchAuthMode('signin');
+    }
+
+    async function handleGoogleLinkSubmit(e) {
+      e.preventDefault();
+      showAuthNotice('');
+
+      const passInput = document.getElementById('linkAccountPass');
+      const submitBtn = document.getElementById('confirmGoogleLinkBtn');
+      const password = passInput ? passInput.value : '';
+      if (!password) {
+        showAuthNotice('Please enter your existing account password.');
+        return;
+      }
+
+      const originalLabel = submitBtn.textContent;
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Verifying...';
+
+      try {
+        const res = await apiFetch('/api/auth/google/link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          showAuthNotice(data.error || 'Failed to verify password for Google linking.');
+          return;
+        }
+        showAuthNotice('Google account verified and linked! Opening dashboard...', true);
+        window.setTimeout(() => {
+          window.location.href = 'dashboard.html';
+        }, 250);
+      } catch {
+        showAuthNotice('Unable to reach authentication server. Please try again.');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalLabel;
+      }
+    }
+
+    function handleGoogleSignIn() {
+      showAuthNotice('');
+      if (!googleOAuthAvailable) {
+        showAuthNotice('Google Sign-In is not configured on this server. Add Google OAuth credentials in .env or use email and password.');
+        return;
+      }
+      const btn = document.getElementById('googleAuthBtn');
+      const label = document.getElementById('googleAuthBtnLabel');
+      if (btn) {
+        btn.disabled = true;
+        btn.classList.add('loading');
+      }
+      if (label) label.textContent = 'Connecting to Google...';
+      window.location.href = apiUrl(`/api/auth/google?mode=${encodeURIComponent(currentAuthMode)}`);
     }
 
     async function handleSignUp(e) {
@@ -175,9 +347,8 @@
       submitBtn.textContent = 'Creating account...';
 
       try {
-        const response = await fetch('/api/auth/register', {
+        const response = await apiFetch('/api/auth/register', {
           method: 'POST',
-          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name, email, password }),
         });
@@ -218,9 +389,8 @@
       submitBtn.textContent = 'Signing in...';
 
       try {
-        const response = await fetch('/api/auth/login', {
+        const response = await apiFetch('/api/auth/login', {
           method: 'POST',
-          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password }),
         });
@@ -241,13 +411,38 @@
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
+      if (window.AgenticPasswordToggle) {
+        window.AgenticPasswordToggle.initPasswordToggles(document);
+      }
+
       let loginSky = null;
       if (window.AgenticScene) {
         loginSky = window.AgenticScene.initPixelHorizon('loginCanvas');
       }
 
-      const mode = new URLSearchParams(window.location.search).get('mode');
-      if (mode === 'signin') switchAuthMode('signin');
+      const params = new URLSearchParams(window.location.search);
+      const mode = params.get('mode');
+      const oauthError = params.get('oauth_error');
+      const linkGoogle = params.get('link_google');
+
+      if (mode === 'signin' || oauthError) {
+        switchAuthMode('signin');
+      }
+
+      if (oauthError) {
+        showAuthNotice(OAUTH_ERROR_MESSAGES[oauthError] || OAUTH_ERROR_MESSAGES.oauth_failed);
+      }
+
+      if (oauthError || linkGoogle) {
+        try {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('oauth_error');
+          cleanUrl.searchParams.delete('link_google');
+          window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search);
+        } catch {
+          // ignore history errors
+        }
+      }
 
       document.querySelectorAll('.sky-btn[data-sky]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -257,21 +452,60 @@
         });
       });
 
-      // Redirect authenticated sessions directly to dashboard
+      // Check existing authenticated session
       try {
-        const res = await fetch('/api/auth/me', {
+        const res = await apiFetch('/api/auth/me', {
           method: 'GET',
-          credentials: 'same-origin',
-          cache: 'no-store',
         });
         if (res.ok) {
           const data = await res.json().catch(() => null);
           if (data && data.authenticated) {
             window.location.replace('dashboard.html');
+            return;
           }
         }
       } catch {
         // ignore network errors when checking existing session
+      }
+
+      // Check pending account-linking flow
+      if (linkGoogle === '1') {
+        try {
+          const statusRes = await apiFetch('/api/auth/google/link-status', {
+            method: 'GET',
+          });
+          const statusData = await statusRes.json().catch(() => null);
+          if (statusRes.ok && statusData?.pending && statusData.email) {
+            showGoogleLinkVerificationPanel(statusData.email);
+          } else {
+            showAuthNotice('Your Google linking request expired. Please click Continue with Google again.');
+          }
+        } catch {
+          showAuthNotice('Unable to verify pending Google link request.');
+        }
+      }
+
+      // Discover server OAuth availability without exposing secrets
+      try {
+        const cfgRes = await apiFetch('/api/auth/providers', {
+          method: 'GET',
+        });
+        if (cfgRes.ok) {
+          const cfg = await cfgRes.json().catch(() => null);
+          googleOAuthAvailable = Boolean(cfg?.google?.enabled);
+          const googleBtn = document.getElementById('googleAuthBtn');
+          const hintEl = document.getElementById('googleConfigHint');
+          if (googleBtn && !googleOAuthAvailable) {
+            googleBtn.disabled = true;
+            googleBtn.setAttribute('aria-disabled', 'true');
+            googleBtn.title = 'Google Sign-In requires server OAuth configuration in .env';
+          }
+          if (hintEl) {
+            hintEl.hidden = googleOAuthAvailable;
+          }
+        }
+      } catch {
+        // leave default state
       }
     });
   </script>

@@ -156,6 +156,29 @@ describe('Secure multipart project upload, scan lifecycle, isolation, and cleanu
     assert.equal(unsupportedJs.status, 422);
     assert.equal(unsupportedJs.json.code, 'UNSUPPORTED_FILE_TYPE');
 
+    // 5b. Disallowed MIME type and NUL-byte binary disguised as package.json
+    const badMime = await client.uploadParts(projectId, [
+      {
+        name: 'files',
+        filename: 'package.json',
+        contentType: 'application/x-sh',
+        data: VALID_PKG_JSON,
+      },
+    ]);
+    assert.equal(badMime.status, 422);
+    assert.equal(badMime.json.code, 'UNSUPPORTED_MIME_TYPE');
+
+    const binarySpoof = await client.uploadParts(projectId, [
+      {
+        name: 'files',
+        filename: 'package.json',
+        contentType: 'application/json',
+        data: Buffer.from([0x7b, 0x00, 0x7d]),
+      },
+    ]);
+    assert.equal(binarySpoof.status, 422);
+    assert.equal(binarySpoof.json.code, 'INVALID_FILE_CONTENT');
+
     // 6. Mismatched paths length
     const mismatch = await client.uploadParts(projectId, [
       { name: 'files', filename: 'package.json', data: VALID_PKG_JSON },

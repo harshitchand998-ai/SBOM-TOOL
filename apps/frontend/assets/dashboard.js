@@ -49,6 +49,14 @@
     'coverage',
   ]);
 
+  const FORBIDDEN_FILE_PATTERNS = [
+    /^\.env(?:\..+)?$/i,
+    /^\.npmrc$/i,
+    /^id_rsa(?:\.pub)?$/i,
+    /^id_ed25519(?:\.pub)?$/i,
+    /\.(?:pem|key|p12|pfx|crt|sqlite|sqlite3|db|exe|dll|so|dylib|sh|bat|cmd|ps1)$/i,
+  ];
+
   const state = {
     session: null,
     projects: [],
@@ -71,13 +79,23 @@
     compareError: null,
     compareResult: null,
     pollTimer: null,
+    uploadLimits: {
+      maxUploadSizeMb: 25,
+      maxUploadFiles: 500,
+    },
+    uploadItems: [],
+    uploadSkippedCount: 0,
+    uploadInFlight: false,
+    uploadSuccess: false,
   };
 
   let skyController = null;
 
+  const resolveApiUrl = (apiPath) => (window.AgenticConfig ? window.AgenticConfig.apiUrl(apiPath) : apiPath);
+
   async function apiJson(url, options = {}) {
-    const res = await fetch(url, {
-      credentials: 'same-origin',
+    const res = await fetch(resolveApiUrl(url), {
+      credentials: 'include',
       cache: 'no-store',
       ...options,
     });
@@ -93,9 +111,9 @@
 
   async function verifyAuthenticatedUser() {
     try {
-      const res = await fetch('/api/auth/me', {
+      const res = await fetch(resolveApiUrl('/api/auth/me'), {
         method: 'GET',
-        credentials: 'same-origin',
+        credentials: 'include',
         cache: 'no-store',
       });
       if (!res.ok) return null;
@@ -123,14 +141,25 @@
       skyController = window.AgenticScene.initPixelHorizon('dashCanvas');
     }
 
+    if (window.AgenticPasswordToggle) {
+      window.AgenticPasswordToggle.initPasswordToggles(document);
+    }
+
     setupHeader();
     setupSkySwitcher();
     setupDeleteModal();
+    setupAccountModal();
+    setupUploadModal();
     setupProjectControls();
     setupUploadControls();
     setupResultTabs();
 
-    await loadProjects(true);
+    await Promise.all([
+      loadProjects(true),
+      loadUploadLimitsConfig(),
+    ]);
+
+    handleAuthUrlNotices();
   }
 
   const openDropdowns = new Set();
@@ -264,31 +293,56 @@
     });
   }
 
-  function setupHeader() {
+  function renderAvatarContainer(el, user) {
+    if (!el || !user) return;
+    const initials = (user.name || 'OP')
+      .split(/\s+/)
+      .map((p) => p[0] || '')
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'OP';
+
+    if (typeof user.profileImage === 'string' && user.profileImage.startsWith('https://')) {
+      const img = document.createElement('img');
+      img.src = user.profileImage;
+      img.alt = user.name || 'User avatar';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => {
+        el.textContent = initials;
+      });
+      el.textContent = '';
+      el.appendChild(img);
+    } else {
+      el.textContent = initials;
+    }
+  }
+
+  function syncHeaderUser() {
     const labelEl = document.getElementById('dashUserLabel');
     const avEl = document.getElementById('dashAvatar');
     const metaEl = document.getElementById('dashSessionMeta');
 
     if (labelEl) labelEl.textContent = `${state.session.name} (${state.session.email})`;
-    if (avEl) {
-      const initials = state.session.name
-        .split(/\s+/)
-        .map((p) => p[0] || '')
-        .join('')
-        .slice(0, 2)
-        .toUpperCase() || 'OP';
-      avEl.textContent = initials;
-    }
+    renderAvatarContainer(avEl, state.session);
     if (metaEl) {
       metaEl.textContent = `SIGNED IN AS ${state.session.email.toUpperCase()} · POSTGRESQL + CYCLONEDX 1.7`;
+    }
+  }
+
+  function setupHeader() {
+    syncHeaderUser();
+
+    const reauthBtn = document.getElementById('googleReauthBtn');
+    if (reauthBtn) {
+      reauthBtn.href = resolveApiUrl('/api/auth/google?intent=reauth');
     }
 
     const doSignOut = async () => {
       stopPolling();
       try {
-        await fetch('/api/auth/logout', {
+        await fetch(resolveApiUrl('/api/auth/logout'), {
           method: 'POST',
-          credentials: 'same-origin',
+          credentials: 'include',
         });
       } catch {
         // redirect even if logout network call fails
@@ -298,6 +352,53 @@
 
     document.getElementById('signOutBtn')?.addEventListener('click', doSignOut);
     document.getElementById('footerSignOutBtn')?.addEventListener('click', doSignOut);
+    document.getElementById('accountSettingsBtn')?.addEventListener('click', () => openAccountModal());
+    document.getElementById('footerAccountBtn')?.addEventListener('click', () => openAccountModal());
+  }
+
+  async function loadUploadLimitsConfig() {
+    try {
+      const data = await apiJson('/api/auth/providers');
+      if (data?.upload) {
+        const mb = Number(data.upload.maxUploadSizeMb);
+        const files = Number(data.upload.maxUploadFiles);
+        if (Number.isFinite(mb) && mb > 0) state.uploadLimits.maxUploadSizeMb = mb;
+        if (Number.isFinite(files) && files > 0) state.uploadLimits.maxUploadFiles = files;
+        const limitsEl = document.getElementById('uploadLimitsText');
+        if (limitsEl) {
+          limitsEl.innerHTML = `Supported: <code>package.json</code>, <code>package-lock.json</code> (v2/v3), <code>npm-shrinkwrap.json</code> · Up to ${state.uploadLimits.maxUploadFiles} files / ${state.uploadLimits.maxUploadSizeMb} MB`;
+        }
+      }
+    } catch {
+      // preserve safe defaults
+    }
+  }
+
+  function handleAuthUrlNotices() {
+    const params = new URLSearchParams(window.location.search);
+    const shouldOpenAccount = params.get('account') === '1';
+    const reauth = params.get('reauth');
+    const oauthError = params.get('oauth_error');
+
+    if (shouldOpenAccount || reauth || oauthError) {
+      try {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('account');
+        cleanUrl.searchParams.delete('reauth');
+        cleanUrl.searchParams.delete('oauth_error');
+        window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search);
+      } catch {
+        // ignore history cleanup errors
+      }
+      openAccountModal({
+        successMessage: reauth === 'verified'
+          ? 'Google identity verified. You may now set a local password below.'
+          : '',
+        errorMessage: oauthError
+          ? 'Google verification could not be completed. Please try verifying again.'
+          : '',
+      });
+    }
   }
 
   function setupSkySwitcher() {
@@ -308,6 +409,271 @@
         document.documentElement.dataset.sky = btn.dataset.sky;
         if (skyController) skyController.setMode(btn.dataset.sky);
       });
+    });
+  }
+
+  function trapTabInContainer(container, event) {
+    if (event.key !== 'Tab' || !container) return;
+    const focusables = Array.from(
+      container.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
+    ).filter((el) => !el.hidden && el.offsetParent !== null);
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  let accountReturnFocusEl = null;
+
+  function setAccountAlert(type, message) {
+    const errEl = document.getElementById('accountModalError');
+    const okEl = document.getElementById('accountModalSuccess');
+    if (errEl) {
+      errEl.textContent = type === 'error' && message ? message : '';
+      errEl.classList.toggle('show', type === 'error' && Boolean(message));
+    }
+    if (okEl) {
+      okEl.textContent = type === 'success' && message ? message : '';
+      okEl.classList.toggle('show', type === 'success' && Boolean(message));
+    }
+  }
+
+  function syncAccountModalView() {
+    const user = state.session;
+    if (!user) return;
+
+    renderAvatarContainer(document.getElementById('accountModalAvatar'), user);
+    const nameEl = document.getElementById('accountModalName');
+    const emailEl = document.getElementById('accountModalEmail');
+    const providerEl = document.getElementById('accountProviderBadge');
+    if (nameEl) nameEl.textContent = user.name || 'Operator';
+    if (emailEl) emailEl.textContent = user.email || '';
+
+    if (providerEl) {
+      const provider = user.authProvider || 'local';
+      if (provider === 'google') {
+        providerEl.textContent = 'GOOGLE OAUTH';
+        providerEl.className = 'pill pill-low';
+      } else if (provider === 'local+google') {
+        providerEl.textContent = 'GOOGLE + PASSWORD';
+        providerEl.className = 'pill pill-clean';
+      } else {
+        providerEl.textContent = 'EMAIL + PASSWORD';
+        providerEl.className = 'pill pill-low';
+      }
+    }
+
+    const changeSec = document.getElementById('changePasswordSection');
+    const setSec = document.getElementById('setPasswordSection');
+    const reauthBox = document.getElementById('setPasswordReauthBox');
+    const setForm = document.getElementById('setPasswordForm');
+
+    if (user.hasPassword) {
+      if (changeSec) changeSec.hidden = false;
+      if (setSec) setSec.hidden = true;
+    } else {
+      if (changeSec) changeSec.hidden = true;
+      if (setSec) setSec.hidden = false;
+      const canSetNow = Boolean(user.reauthVerified);
+      if (reauthBox) reauthBox.hidden = canSetNow;
+      if (setForm) setForm.hidden = !canSetNow;
+    }
+  }
+
+  function openAccountModal(options = {}) {
+    const modal = document.getElementById('accountModal');
+    if (!modal) return;
+    accountReturnFocusEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    syncAccountModalView();
+    setAccountAlert('', '');
+    if (options.errorMessage) setAccountAlert('error', options.errorMessage);
+    if (options.successMessage) setAccountAlert('success', options.successMessage);
+
+    document.getElementById('changePasswordForm')?.reset();
+    document.getElementById('setPasswordForm')?.reset();
+    window.AgenticPasswordToggle?.resetPasswordVisibility(modal);
+
+    closeAllDropdowns();
+    setBackgroundInert(true);
+    document.body.style.overflow = 'hidden';
+    modal.hidden = false;
+    modal.classList.add('open');
+
+    const closeBtn = document.getElementById('closeAccountModalBtn');
+    const targetInput = state.session?.hasPassword
+      ? document.getElementById('currentPasswordInput')
+      : (state.session?.reauthVerified
+        ? document.getElementById('setNewPasswordInput')
+        : document.getElementById('googleReauthBtn'));
+    (targetInput && !targetInput.hidden ? targetInput : closeBtn)?.focus();
+  }
+
+  function closeAccountModal(restoreFocus = true) {
+    const modal = document.getElementById('accountModal');
+    if (!modal || modal.hidden) return;
+    modal.classList.remove('open');
+    modal.hidden = true;
+    setBackgroundInert(false);
+    document.body.style.overflow = '';
+    window.AgenticPasswordToggle?.resetPasswordVisibility(modal);
+    if (restoreFocus) {
+      (accountReturnFocusEl || document.getElementById('accountSettingsBtn'))?.focus();
+    }
+    accountReturnFocusEl = null;
+  }
+
+  function validateClientPasswordStrength(password) {
+    if (!password || password.length < 8) {
+      return 'Password must be at least 8 characters long.';
+    }
+    if (password.length > 128) {
+      return 'Password must not exceed 128 characters.';
+    }
+    if (!/[A-Za-z]/.test(password) || !/[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password)) {
+      return 'Password must include at least one letter and one number or symbol.';
+    }
+    return null;
+  }
+
+  function setupAccountModal() {
+    const modal = document.getElementById('accountModal');
+    const closeBtn = document.getElementById('closeAccountModalBtn');
+    const cancelChangeBtn = document.getElementById('cancelChangePasswordBtn');
+    const cancelSetBtn = document.getElementById('cancelSetPasswordBtn');
+    const changeForm = document.getElementById('changePasswordForm');
+    const setForm = document.getElementById('setPasswordForm');
+    if (!modal) return;
+
+    closeBtn?.addEventListener('click', () => closeAccountModal(true));
+    cancelChangeBtn?.addEventListener('click', () => closeAccountModal(true));
+    cancelSetBtn?.addEventListener('click', () => closeAccountModal(true));
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeAccountModal(true);
+    });
+
+    modal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeAccountModal(true);
+        return;
+      }
+      trapTabInContainer(modal, e);
+    });
+
+    changeForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setAccountAlert('', '');
+
+      const currentPassword = document.getElementById('currentPasswordInput')?.value || '';
+      const newPassword = document.getElementById('newPasswordInput')?.value || '';
+      const confirmNewPassword = document.getElementById('confirmNewPasswordInput')?.value || '';
+      const saveBtn = document.getElementById('savePasswordBtn');
+
+      if (!currentPassword) {
+        setAccountAlert('error', 'Current password is required.');
+        return;
+      }
+      const weakErr = validateClientPasswordStrength(newPassword);
+      if (weakErr) {
+        setAccountAlert('error', weakErr);
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        setAccountAlert('error', 'New password and confirmation do not match.');
+        return;
+      }
+      if (currentPassword === newPassword) {
+        setAccountAlert('error', 'New password must be different from your current password.');
+        return;
+      }
+
+      const originalLabel = saveBtn.textContent;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+
+      try {
+        const res = await apiJson('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ currentPassword, newPassword, confirmNewPassword }),
+        });
+
+        if (res.user) {
+          state.session = { ...state.session, ...res.user };
+          syncHeaderUser();
+          syncAccountModalView();
+        }
+        changeForm.reset();
+        window.AgenticPasswordToggle?.resetPasswordVisibility(modal);
+
+        const revokedNote = res.revokedOtherSessions > 0
+          ? ` Other active sessions signed out: ${res.revokedOtherSessions}.`
+          : '';
+        setAccountAlert('success', `Password updated successfully.${revokedNote}`);
+        showToast('Password updated cleanly');
+      } catch (err) {
+        setAccountAlert('error', err.message || 'Unable to update password.');
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = originalLabel;
+      }
+    });
+
+    setForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setAccountAlert('', '');
+
+      const newPassword = document.getElementById('setNewPasswordInput')?.value || '';
+      const confirmNewPassword = document.getElementById('setConfirmPasswordInput')?.value || '';
+      const saveBtn = document.getElementById('saveSetPasswordBtn');
+
+      const weakErr = validateClientPasswordStrength(newPassword);
+      if (weakErr) {
+        setAccountAlert('error', weakErr);
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        setAccountAlert('error', 'New password and confirmation do not match.');
+        return;
+      }
+
+      const originalLabel = saveBtn.textContent;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+
+      try {
+        const res = await apiJson('/api/auth/set-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ newPassword, confirmNewPassword }),
+        });
+
+        if (res.user) {
+          state.session = { ...state.session, ...res.user };
+          syncHeaderUser();
+          syncAccountModalView();
+        }
+        setForm.reset();
+        window.AgenticPasswordToggle?.resetPasswordVisibility(modal);
+        setAccountAlert('success', res.message || 'Local password created. Google Sign-In remains active.');
+        showToast('Local password set cleanly');
+      } catch (err) {
+        if (err.code === 'REAUTH_REQUIRED') {
+          state.session.reauthVerified = false;
+          syncAccountModalView();
+        }
+        setAccountAlert('error', err.message || 'Unable to set local password.');
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = originalLabel;
+      }
     });
   }
 
@@ -722,30 +1088,435 @@
     }
   }
 
-  function setupUploadControls() {
-    const dropzone = document.getElementById('scanDropzone');
+  let uploadReturnFocusEl = null;
+
+  function formatByteSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function setUploadModalAlert(type, message) {
+    const errEl = document.getElementById('uploadModalError');
+    const okEl = document.getElementById('uploadModalSuccess');
+    if (errEl) {
+      errEl.textContent = type === 'error' && message ? message : '';
+      errEl.classList.toggle('show', type === 'error' && Boolean(message));
+    }
+    if (okEl) {
+      okEl.textContent = type === 'success' && message ? message : '';
+      okEl.classList.toggle('show', type === 'success' && Boolean(message));
+    }
+  }
+
+  function updateUploadProgressUi({ active = false, mode = '', pct = 0, label = 'Ready' }) {
+    const box = document.getElementById('uploadProgressBox');
+    const fill = document.getElementById('uploadProgressFill');
+    const pctEl = document.getElementById('uploadProgressPct');
+    const lblEl = document.getElementById('uploadProgressLabel');
+    if (!box) return;
+    box.className = `upload-progress-box${active ? ' active' : ''}${mode ? ` ${mode}` : ''}`;
+    if (fill) fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    if (pctEl) pctEl.textContent = `${Math.round(Math.max(0, Math.min(100, pct)))}%`;
+    if (lblEl) lblEl.textContent = label;
+  }
+
+  function openUploadModal() {
+    if (!ensureActiveProjectSelected()) return;
+    const modal = document.getElementById('uploadModal');
+    const projLabel = document.getElementById('uploadModalProjectLabel');
+    const cancelBtn = document.getElementById('cancelUploadModalBtn');
+    const project = getActiveProject();
+    if (!modal || !project) return;
+
+    uploadReturnFocusEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (projLabel) projLabel.textContent = `PROJECT · ${project.name.toUpperCase()}`;
+
+    state.uploadInFlight = false;
+    state.uploadSuccess = false;
+    state.uploadSkippedCount = 0;
+    if (cancelBtn) cancelBtn.textContent = 'Cancel';
+    setUploadModalAlert('', '');
+    updateUploadProgressUi({ active: false });
+    renderUploadModalState();
+
+    closeAllDropdowns();
+    setBackgroundInert(true);
+    document.body.style.overflow = 'hidden';
+    modal.hidden = false;
+    modal.classList.add('open');
+    document.getElementById('pickFilesBtn')?.focus();
+  }
+
+  function closeUploadModal(restoreFocus = true) {
+    if (state.uploadInFlight) {
+      setUploadModalAlert('error', 'Upload is currently streaming to the server. Please wait for transfer completion.');
+      return;
+    }
+    const modal = document.getElementById('uploadModal');
+    if (!modal || modal.hidden) return;
+    modal.classList.remove('open');
+    modal.hidden = true;
+    setBackgroundInert(false);
+    document.body.style.overflow = '';
+    if (state.uploadSuccess) {
+      state.uploadItems = [];
+      state.uploadSuccess = false;
+    }
+    if (restoreFocus) {
+      (uploadReturnFocusEl || document.getElementById('openUploadModalBtn'))?.focus();
+    }
+    uploadReturnFocusEl = null;
+  }
+
+  function validateUploadItemPath(relPath, fileSize) {
+    const normalized = String(relPath || '').replace(/\\/g, '/').trim();
+    const maxBytes = state.uploadLimits.maxUploadSizeMb * 1024 * 1024;
+    if (!normalized) {
+      return { valid: false, reason: 'Empty file path' };
+    }
+    const segments = normalized.split('/');
+    if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
+      return { valid: false, reason: 'Invalid traversing path' };
+    }
+    if (segments.slice(0, -1).some((seg) => IGNORED_PATH_SEGMENTS.has(seg.toLowerCase()))) {
+      return { valid: false, reason: 'Excluded directory path' };
+    }
+    const baseName = segments[segments.length - 1].toLowerCase();
+    if (FORBIDDEN_FILE_PATTERNS.some((re) => re.test(baseName))) {
+      return { valid: false, reason: 'Sensitive or forbidden file' };
+    }
+    if (!ALLOWED_FILENAMES.has(baseName)) {
+      return { valid: false, reason: 'Unsupported file type' };
+    }
+    if (fileSize > maxBytes) {
+      return { valid: false, reason: `Exceeds ${state.uploadLimits.maxUploadSizeMb} MB limit` };
+    }
+    return { valid: true, reason: 'Ready' };
+  }
+
+  function stageFilesIntoUploadModal(rawFiles, isDirectoryUpload) {
+    if (!Array.isArray(rawFiles) || rawFiles.length === 0) return;
+
+    const rawEntries = rawFiles.map((file) => ({
+      file,
+      rel: (file._relPath || file.webkitRelativePath || file.name || '').replace(/\\/g, '/'),
+    }));
+
+    let stripRootPrefix = false;
+    if (isDirectoryUpload && rawEntries.length > 0) {
+      const topDirs = new Set(rawEntries.map((item) => item.rel.split('/')[0]).filter(Boolean));
+      if (topDirs.size === 1 && rawEntries.every((item) => item.rel.includes('/'))) {
+        stripRootPrefix = true;
+      }
+    }
+
+    let skippedNonManifests = 0;
+    const nextByPath = new Map(state.uploadItems.map((it) => [it.relativePath.toLowerCase(), it]));
+
+    for (const entry of rawEntries) {
+      const rel = (stripRootPrefix ? entry.rel.split('/').slice(1).join('/') : entry.rel).trim();
+      if (!rel) continue;
+
+      const segments = rel.split('/');
+      const hasIgnoredDir = segments.slice(0, -1).some((seg) => IGNORED_PATH_SEGMENTS.has(seg.toLowerCase()));
+      const baseName = segments[segments.length - 1].toLowerCase();
+
+      if (isDirectoryUpload) {
+        if (hasIgnoredDir || FORBIDDEN_FILE_PATTERNS.some((re) => re.test(baseName)) || !ALLOWED_FILENAMES.has(baseName)) {
+          skippedNonManifests++;
+          continue;
+        }
+      }
+
+      const check = validateUploadItemPath(rel, entry.file.size || 0);
+      nextByPath.set(rel.toLowerCase(), {
+        relativePath: rel,
+        file: entry.file,
+        size: entry.file.size || 0,
+        valid: check.valid,
+        reason: check.reason,
+      });
+    }
+
+    state.uploadSuccess = false;
+    state.uploadSkippedCount += skippedNonManifests;
+    state.uploadItems = Array.from(nextByPath.values());
+    updateUploadProgressUi({ active: false });
+    renderUploadModalState();
+  }
+
+  function renderUploadModalState() {
+    const listEl = document.getElementById('uploadFileList');
+    const countEl = document.getElementById('uploadSelectedCountLabel');
+    const clearBtn = document.getElementById('clearUploadFilesBtn');
+    const startBtn = document.getElementById('startUploadBtn');
+    const browseFilesBtn = document.getElementById('pickFilesBtn');
+    const browseFolderBtn = document.getElementById('pickFolderBtn');
+    const cancelBtn = document.getElementById('cancelUploadModalBtn');
+
+    if (browseFilesBtn) browseFilesBtn.disabled = state.uploadInFlight;
+    if (browseFolderBtn) browseFolderBtn.disabled = state.uploadInFlight;
+    if (clearBtn) clearBtn.disabled = state.uploadInFlight || state.uploadItems.length === 0;
+    if (cancelBtn && !state.uploadInFlight && !state.uploadSuccess) {
+      cancelBtn.textContent = 'Cancel';
+    }
+
+    const totalBytes = state.uploadItems.reduce((sum, it) => sum + (it.size || 0), 0);
+    const maxBytes = state.uploadLimits.maxUploadSizeMb * 1024 * 1024;
+    const maxFiles = state.uploadLimits.maxUploadFiles;
+
+    if (countEl) {
+      const sizeStr = state.uploadItems.length > 0 ? ` · ${formatByteSize(totalBytes)}` : '';
+      countEl.textContent = `Selected Files (${state.uploadItems.length})${sizeStr}`;
+    }
+
+    if (!listEl) return;
+
+    if (state.uploadItems.length === 0) {
+      const skipMsg = state.uploadSkippedCount > 0
+        ? ` (${state.uploadSkippedCount} non-manifest file(s) excluded automatically)`
+        : '';
+      listEl.innerHTML = `
+        <div class="upload-file-empty">
+          No npm manifests selected yet${escapeHtml(skipMsg)}. Drag &amp; drop files above or click Browse Files.
+        </div>
+      `;
+      if (state.uploadSkippedCount > 0 && !state.uploadSuccess) {
+        setUploadModalAlert('error', 'No npm manifest/lockfile files (package.json, package-lock.json) were found in the selected folder.');
+      } else if (!state.uploadSuccess) {
+        setUploadModalAlert('', '');
+      }
+      if (startBtn) startBtn.disabled = true;
+      return;
+    }
+
+    const invalidItems = state.uploadItems.filter((it) => !it.valid);
+    let validationError = '';
+    if (invalidItems.length > 0) {
+      validationError = `${invalidItems.length} file(s) failed validation (${invalidItems.map((i) => i.relativePath).slice(0, 3).join(', ')}). Remove invalid files to continue.`;
+    } else if (state.uploadItems.length > maxFiles) {
+      validationError = `Selected file count (${state.uploadItems.length}) exceeds server maximum of ${maxFiles} files.`;
+    } else if (totalBytes > maxBytes) {
+      validationError = `Total selected size (${formatByteSize(totalBytes)}) exceeds limit of ${state.uploadLimits.maxUploadSizeMb} MB.`;
+    }
+
+    if (!state.uploadInFlight && !state.uploadSuccess) {
+      setUploadModalAlert(validationError ? 'error' : '', validationError);
+    }
+
+    if (startBtn) {
+      startBtn.disabled = state.uploadInFlight || state.uploadSuccess || Boolean(validationError);
+      startBtn.textContent = state.uploadInFlight
+        ? 'Uploading...'
+        : (state.uploadSuccess ? 'Scan Queued' : 'Start SBOM Scan →');
+    }
+
+    listEl.innerHTML = state.uploadItems.map((item, idx) => `
+      <div class="upload-file-row ${item.valid ? '' : 'invalid'}" data-file-idx="${idx}">
+        <div class="upload-file-info">
+          <div class="upload-file-name" title="${escapeAttr(item.relativePath)}">${escapeHtml(item.relativePath)}</div>
+          <div class="upload-file-meta">${formatByteSize(item.size)}${item.valid ? '' : ` · ${escapeHtml(item.reason)}`}</div>
+        </div>
+        <div class="upload-file-controls">
+          <span class="pill ${item.valid ? 'pill-clean' : 'pill-crit'}">${item.valid ? 'READY' : 'REJECTED'}</span>
+          <button type="button" class="upload-file-remove" data-remove-file-idx="${idx}" aria-label="Remove ${escapeAttr(item.relativePath)}" ${state.uploadInFlight ? 'disabled' : ''}>✕</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function uploadFormDataWithProgress(url, formData, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', resolveApiUrl(url), true);
+      xhr.withCredentials = true;
+
+      if (xhr.upload && typeof onProgress === 'function') {
+        xhr.upload.addEventListener('progress', (e) => {
+          if (e.lengthComputable && e.total > 0) {
+            onProgress(Math.round((e.loaded / e.total) * 100), e.loaded, e.total);
+          } else {
+            onProgress(50, e.loaded || 0, e.total || 0);
+          }
+        });
+      }
+
+      xhr.addEventListener('load', () => {
+        let data = {};
+        try {
+          data = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+        } catch {
+          data = {};
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data);
+        } else {
+          const err = new Error(data.error || `Upload failed (${xhr.status})`);
+          err.status = xhr.status;
+          err.code = data.code;
+          reject(err);
+        }
+      });
+
+      xhr.addEventListener('error', () => {
+        reject(new Error('Network error occurred while uploading project files.'));
+      });
+
+      xhr.addEventListener('abort', () => {
+        reject(new Error('Upload was cancelled before completion.'));
+      });
+
+      xhr.send(formData);
+    });
+  }
+
+  async function collectDroppedDataTransferFiles(dataTransfer) {
+    const items = Array.from(dataTransfer?.items || []);
+    const collected = [];
+    let droppedDirectory = false;
+
+    async function readAllDirectoryEntries(reader) {
+      const all = [];
+      while (true) {
+        const batch = await new Promise((resolve, reject) => {
+          reader.readEntries(resolve, reject);
+        });
+        if (!batch || batch.length === 0) break;
+        all.push(...batch);
+      }
+      return all;
+    }
+
+    async function walkEntry(entry, pathPrefix) {
+      if (!entry) return;
+      if (entry.isFile) {
+        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        Object.defineProperty(file, '_relPath', { value: pathPrefix + file.name });
+        collected.push(file);
+      } else if (entry.isDirectory) {
+        if (IGNORED_PATH_SEGMENTS.has(entry.name.toLowerCase())) return;
+        const reader = entry.createReader();
+        const entries = await readAllDirectoryEntries(reader);
+        for (const child of entries) {
+          await walkEntry(child, `${pathPrefix}${entry.name}/`);
+        }
+      }
+    }
+
+    const entries = items
+      .map((it) => (typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null))
+      .filter(Boolean);
+
+    if (entries.length > 0) {
+      for (const entry of entries) {
+        if (entry.isDirectory) droppedDirectory = true;
+        await walkEntry(entry, '');
+      }
+    }
+    if (collected.length === 0) {
+      collected.push(...Array.from(dataTransfer?.files || []));
+    }
+
+    return { collected, droppedDirectory };
+  }
+
+  function setupUploadModal() {
+    const modal = document.getElementById('uploadModal');
+    const modalDropzone = document.getElementById('modalDropzone');
+    const closeBtn = document.getElementById('closeUploadModalBtn');
+    const cancelBtn = document.getElementById('cancelUploadModalBtn');
+    const clearBtn = document.getElementById('clearUploadFilesBtn');
+    const startBtn = document.getElementById('startUploadBtn');
+    const listEl = document.getElementById('uploadFileList');
     const folderInput = document.getElementById('folderInput');
     const filesInput = document.getElementById('filesInput');
+    if (!modal) return;
+
+    closeBtn?.addEventListener('click', () => closeUploadModal(true));
+    cancelBtn?.addEventListener('click', () => closeUploadModal(true));
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeUploadModal(true);
+    });
+
+    modal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeUploadModal(true);
+        return;
+      }
+      trapTabInContainer(modal, e);
+    });
 
     document.getElementById('pickFolderBtn')?.addEventListener('click', () => {
-      if (!ensureActiveProjectSelected()) return;
+      if (!ensureActiveProjectSelected() || state.uploadInFlight) return;
       folderInput?.click();
     });
     document.getElementById('pickFilesBtn')?.addEventListener('click', () => {
-      if (!ensureActiveProjectSelected()) return;
+      if (!ensureActiveProjectSelected() || state.uploadInFlight) return;
       filesInput?.click();
     });
 
     folderInput?.addEventListener('change', (e) => {
       const files = Array.from(e.target.files || []);
-      if (files.length > 0) processSelectedFiles(files, true);
+      if (files.length > 0) stageFilesIntoUploadModal(files, true);
       folderInput.value = '';
     });
 
     filesInput?.addEventListener('change', (e) => {
       const files = Array.from(e.target.files || []);
-      if (files.length > 0) processSelectedFiles(files, false);
+      if (files.length > 0) stageFilesIntoUploadModal(files, false);
       filesInput.value = '';
+    });
+
+    clearBtn?.addEventListener('click', () => {
+      if (state.uploadInFlight) return;
+      state.uploadItems = [];
+      state.uploadSkippedCount = 0;
+      state.uploadSuccess = false;
+      setUploadModalAlert('', '');
+      updateUploadProgressUi({ active: false });
+      renderUploadModalState();
+    });
+
+    listEl?.addEventListener('click', (e) => {
+      const btn = e.target.closest?.('[data-remove-file-idx]');
+      if (!btn || state.uploadInFlight) return;
+      const idx = Number(btn.dataset.removeFileIdx);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= state.uploadItems.length) return;
+      state.uploadItems.splice(idx, 1);
+      state.uploadSuccess = false;
+      updateUploadProgressUi({ active: false });
+      renderUploadModalState();
+    });
+
+    if (modalDropzone) {
+      modalDropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (!state.uploadInFlight) modalDropzone.classList.add('drag-active');
+      });
+      modalDropzone.addEventListener('dragleave', () => modalDropzone.classList.remove('drag-active'));
+      modalDropzone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        modalDropzone.classList.remove('drag-active');
+        if (state.uploadInFlight) return;
+        const { collected, droppedDirectory } = await collectDroppedDataTransferFiles(e.dataTransfer);
+        if (collected.length > 0) stageFilesIntoUploadModal(collected, droppedDirectory);
+      });
+    }
+
+    startBtn?.addEventListener('click', async () => {
+      await executeStagedUpload();
+    });
+  }
+
+  function setupUploadControls() {
+    const dropzone = document.getElementById('scanDropzone');
+    const openBtn = document.getElementById('openUploadModalBtn');
+
+    openBtn?.addEventListener('click', () => {
+      openUploadModal();
     });
 
     if (dropzone) {
@@ -758,54 +1529,10 @@
         e.preventDefault();
         dropzone.classList.remove('drag-active');
         if (!ensureActiveProjectSelected()) return;
-
-        const items = Array.from(e.dataTransfer?.items || []);
-        const collected = [];
-        let droppedDirectory = false;
-
-        async function readAllDirectoryEntries(reader) {
-          const all = [];
-          while (true) {
-            const batch = await new Promise((resolve, reject) => {
-              reader.readEntries(resolve, reject);
-            });
-            if (!batch || batch.length === 0) break;
-            all.push(...batch);
-          }
-          return all;
-        }
-
-        async function walkEntry(entry, pathPrefix) {
-          if (!entry) return;
-          if (entry.isFile) {
-            const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-            Object.defineProperty(file, '_relPath', { value: pathPrefix + file.name });
-            collected.push(file);
-          } else if (entry.isDirectory) {
-            if (IGNORED_PATH_SEGMENTS.has(entry.name.toLowerCase())) return;
-            const reader = entry.createReader();
-            const entries = await readAllDirectoryEntries(reader);
-            for (const child of entries) {
-              await walkEntry(child, `${pathPrefix}${entry.name}/`);
-            }
-          }
-        }
-
-        const hasEntries = items.some((it) => typeof it.webkitGetAsEntry === 'function');
-        if (hasEntries) {
-          for (const it of items) {
-            const entry = it.webkitGetAsEntry();
-            if (entry) {
-              if (entry.isDirectory) droppedDirectory = true;
-              await walkEntry(entry, '');
-            }
-          }
-        } else {
-          collected.push(...Array.from(e.dataTransfer?.files || []));
-        }
-
+        const { collected, droppedDirectory } = await collectDroppedDataTransferFiles(e.dataTransfer);
+        openUploadModal();
         if (collected.length > 0) {
-          processSelectedFiles(collected, droppedDirectory);
+          stageFilesIntoUploadModal(collected, droppedDirectory);
         }
       });
     }
@@ -881,60 +1608,29 @@
     if (right) right.textContent = status === 'done' ? 'OK' : status === 'running' ? '...' : '—';
   }
 
-  function prepareUploadEntries(files, isDirectoryUpload) {
-    const rawEntries = files.map((file) => {
-      const rawRel = (file._relPath || file.webkitRelativePath || file.name || '').replace(/\\/g, '/');
-      return { file, rel: rawRel };
-    });
-
-    let stripRootPrefix = false;
-    if (isDirectoryUpload && rawEntries.length > 0) {
-      const topDirs = new Set(
-        rawEntries
-          .map((item) => item.rel.split('/')[0])
-          .filter(Boolean)
-      );
-      if (topDirs.size === 1 && rawEntries.every((item) => item.rel.includes('/'))) {
-        stripRootPrefix = true;
-      }
-    }
-
-    const filtered = [];
-    for (const item of rawEntries) {
-      const rel = stripRootPrefix ? item.rel.split('/').slice(1).join('/') : item.rel;
-      if (!rel) continue;
-
-      const segments = rel.split('/');
-      const hasIgnoredDir = segments
-        .slice(0, -1)
-        .some((seg) => IGNORED_PATH_SEGMENTS.has(seg.toLowerCase()));
-      if (hasIgnoredDir) continue;
-
-      const fileName = segments[segments.length - 1].toLowerCase();
-      if (fileName.startsWith('.env') || !ALLOWED_FILENAMES.has(fileName)) {
-        continue;
-      }
-
-      filtered.push({ file: item.file, relativePath: rel });
-    }
-
-    return filtered;
-  }
-
-  async function processSelectedFiles(files, isDirectoryUpload) {
+  async function executeStagedUpload() {
     const project = getActiveProject();
     if (!project) {
       ensureActiveProjectSelected();
       return;
     }
 
-    const uploadEntries = prepareUploadEntries(files, isDirectoryUpload);
-    if (uploadEntries.length === 0) {
-      showToast('No npm manifest/lockfile files (package.json, package-lock.json) found');
+    if (state.uploadInFlight || state.uploadItems.length === 0 || state.uploadItems.some((it) => !it.valid)) {
       return;
     }
 
+    const uploadEntries = state.uploadItems.slice();
     stopPolling();
+
+    state.uploadInFlight = true;
+    state.uploadSuccess = false;
+    setUploadModalAlert('', '');
+    updateUploadProgressUi({
+      active: true,
+      pct: 5,
+      label: `Uploading ${uploadEntries.length} file(s)...`,
+    });
+    renderUploadModalState();
 
     const progressEl = document.getElementById('scanProgress');
     progressEl?.classList.add('active');
@@ -948,10 +1644,32 @@
         formData.append('paths', entry.relativePath);
       }
 
-      const data = await apiJson(`/api/projects/${project.id}/scans`, {
-        method: 'POST',
-        body: formData,
+      const data = await uploadFormDataWithProgress(
+        `/api/projects/${project.id}/scans`,
+        formData,
+        (pct) => {
+          updateUploadProgressUi({
+            active: true,
+            pct,
+            label: pct >= 100
+              ? 'Verifying upload & queuing scan job...'
+              : `Uploading ${uploadEntries.length} file(s)...`,
+          });
+        }
+      );
+
+      state.uploadInFlight = false;
+      state.uploadSuccess = true;
+      updateUploadProgressUi({
+        active: true,
+        mode: 'success',
+        pct: 100,
+        label: 'Upload complete — scan queued in PostgreSQL',
       });
+      setUploadModalAlert('success', `Uploaded ${uploadEntries.length} file(s) and queued scan cleanly. Click Close to return to results.`);
+      const cancelBtn = document.getElementById('cancelUploadModalBtn');
+      if (cancelBtn) cancelBtn.textContent = 'Close';
+      renderUploadModalState();
 
       setProgressStep('stepUpload', 'done');
       setProgressStep('stepQueue', 'done');
@@ -975,7 +1693,17 @@
       startPolling(createdScan.id);
       showToast(`Scan queued for "${project.name}" (${uploadEntries.length} file(s))`);
     } catch (err) {
+      state.uploadInFlight = false;
+      state.uploadSuccess = false;
       progressEl?.classList.remove('active');
+      updateUploadProgressUi({
+        active: true,
+        mode: 'failed',
+        pct: 100,
+        label: err.message || 'Upload failed',
+      });
+      setUploadModalAlert('error', err.message || 'Upload failed. Please verify the selected files and try again.');
+      renderUploadModalState();
       showToast(`Upload failed: ${err.message}`);
     }
   }
@@ -1957,9 +2685,9 @@
 
   async function downloadScanArtifact(scan, artifact) {
     try {
-      const res = await fetch(`/api/scans/${scan.id}/download/${encodeURIComponent(artifact)}`, {
+      const res = await fetch(resolveApiUrl(`/api/scans/${scan.id}/download/${encodeURIComponent(artifact)}`), {
         method: 'GET',
-        credentials: 'same-origin',
+        credentials: 'include',
         cache: 'no-store',
       });
 

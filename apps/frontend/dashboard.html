@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Scan Dashboard — Agentic SBOM</title>
   <meta name="description" content="Authenticated SBOM project folder scanner, CycloneDX 1.7 result inspector, and persistent scan history.">
+  <meta name="sbom-api-url" content="">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif&family=Onest:wght@400..600&display=swap" rel="stylesheet">
@@ -26,10 +27,11 @@
         </a>
 
         <div class="hero-masthead-actions">
-          <span class="user-pill" style="cursor:default;">
+          <button type="button" class="user-pill user-pill-btn" id="accountSettingsBtn" aria-haspopup="dialog" title="Account &amp; Password Settings">
             <span class="user-avatar" id="dashAvatar">OP</span>
             <span id="dashUserLabel">Operator</span>
-          </span>
+            <span aria-hidden="true" style="opacity:0.75; font-size:11px;">⚙</span>
+          </button>
           <a href="index.html" class="btn btn-glass btn-sm">Landing Page</a>
           <a href="about.html" class="btn btn-glass btn-sm">About Us</a>
           <button type="button" class="btn btn-light btn-sm" id="signOutBtn">Sign Out</button>
@@ -114,18 +116,15 @@
             <div class="dropzone-seal">掃</div>
             <div class="eyebrow-label" style="margin-bottom:4px;">NEW SBOM SCAN</div>
             <h2 style="margin:0 0 6px; font-family:var(--serif); font-size:26px; line-height:1.1; color:var(--ink-strong);">
-              Drop Folder or Files
+              Upload Project Files
             </h2>
             <p style="margin:0; font-size:12.5px; line-height:1.5; color:var(--ink-soft);">
-              Drop your npm project folder or select <code>package.json</code> + <code>package-lock.json</code> (v2/v3).
+              Drop your npm project folder here or open the file uploader to review and scan <code>package.json</code> + lockfiles.
             </p>
 
             <div class="dropzone-actions">
-              <button type="button" class="btn btn-vermillion" style="width:100%;" id="pickFolderBtn">
-                Select Project Folder
-              </button>
-              <button type="button" class="btn btn-dark" style="width:100%;" id="pickFilesBtn">
-                Select package / lockfile Files
+              <button type="button" class="btn btn-vermillion" style="width:100%;" id="openUploadModalBtn" aria-haspopup="dialog">
+                Upload Project Files
               </button>
             </div>
 
@@ -135,9 +134,6 @@
               <div class="scan-step-row" id="stepEngine"><span>03 · Running SBOM &amp; OSV engine</span><span>…</span></div>
               <div class="scan-step-row" id="stepDone"><span>04 · Saving CycloneDX 1.7 results</span><span>…</span></div>
             </div>
-
-            <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none">
-            <input type="file" id="filesInput" multiple accept=".json,.yaml,.lock,application/json" style="display:none">
           </section>
 
           <!-- Scan History Ledger -->
@@ -227,6 +223,7 @@
         <div>
           <h3 class="footer-col-title">Session</h3>
           <ul class="footer-links">
+            <li><button type="button" id="footerAccountBtn">Account &amp; Password Settings</button></li>
             <li><button type="button" id="footerSignOutBtn">Sign Out &amp; Switch Account</button></li>
             <li><a href="https://github.com/nithyarajmudhaliyar/SBOM-TOOL" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a></li>
           </ul>
@@ -239,6 +236,183 @@
       </div>
     </div>
   </footer>
+
+  <!-- Upload Project Files Modal -->
+  <div class="modal-backdrop" id="uploadModal" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle" aria-describedby="uploadModalDesc" hidden>
+    <div class="modal-card upload-modal-card">
+      <button type="button" class="modal-close" id="closeUploadModalBtn" aria-label="Close upload modal">✕</button>
+      <div class="eyebrow-row" style="margin-bottom:8px;">
+        <span class="hanko-seal">掃</span>
+        <div class="eyebrow-label" id="uploadModalProjectLabel">PROJECT UPLOADER</div>
+      </div>
+      <h2 id="uploadModalTitle" style="margin:0 0 6px; font-family:var(--serif); font-size:28px; line-height:1.05; color:var(--ink-strong);">Upload Project Files</h2>
+      <p id="uploadModalDesc" style="margin:0 0 14px; font-size:13px; color:var(--ink-soft); line-height:1.45;">
+        Select or drop your npm manifests and lockfiles to inspect, verify, and submit a deterministic CycloneDX 1.7 scan.
+      </p>
+
+      <div class="modal-dropzone" id="modalDropzone" tabindex="0" role="region" aria-label="Drag and drop project files area">
+        <div class="upload-cloud-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 16V4"/>
+            <path d="m7 9 5-5 5 5"/>
+            <path d="M20 16.5v2a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-2"/>
+          </svg>
+        </div>
+        <div style="font-family:var(--serif); font-size:23px; color:var(--ink-strong); line-height:1.15;">
+          Drag and drop your files here
+        </div>
+        <div id="uploadLimitsText" style="margin-top:4px; font-family:var(--mono); font-size:11px; color:var(--ink-soft);">
+          Supported: <code>package.json</code>, <code>package-lock.json</code> (v2/v3), <code>npm-shrinkwrap.json</code>
+        </div>
+        <div class="upload-format-chips">
+          <span class="upload-format-chip">package.json</span>
+          <span class="upload-format-chip">package-lock.json</span>
+          <span class="upload-format-chip">npm-shrinkwrap.json</span>
+          <span class="upload-format-chip">Workspace folders</span>
+        </div>
+        <div class="upload-browse-row">
+          <button type="button" class="btn btn-dark btn-sm" id="pickFilesBtn">Browse Files</button>
+          <button type="button" class="btn btn-paper btn-sm" id="pickFolderBtn">Browse Folder</button>
+        </div>
+        <input type="file" id="filesInput" multiple accept=".json,.yaml,.lock,application/json" style="display:none">
+        <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none">
+      </div>
+
+      <div class="auth-alert" id="uploadModalError" role="alert"></div>
+      <div class="auth-alert auth-alert-success" id="uploadModalSuccess" role="status"></div>
+
+      <div class="upload-selected-head">
+        <span id="uploadSelectedCountLabel">Selected Files (0)</span>
+        <button type="button" class="btn btn-paper btn-sm" id="clearUploadFilesBtn" style="height:24px; font-size:10.5px; padding:0 8px;" disabled>Clear All</button>
+      </div>
+      <div class="upload-file-list" id="uploadFileList" aria-live="polite"></div>
+
+      <div class="upload-progress-box" id="uploadProgressBox" aria-live="polite">
+        <div class="upload-progress-head">
+          <span id="uploadProgressLabel">Preparing upload...</span>
+          <span id="uploadProgressPct">0%</span>
+        </div>
+        <div class="upload-progress-track">
+          <div class="upload-progress-fill" id="uploadProgressFill"></div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="cancelUploadModalBtn" class="btn btn-paper btn-sm">Cancel</button>
+        <button type="button" id="startUploadBtn" class="btn btn-vermillion btn-sm" disabled>Start SBOM Scan →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account & Password Settings Modal -->
+  <div class="modal-backdrop" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle" hidden>
+    <div class="modal-card" style="max-width:480px;">
+      <button type="button" class="modal-close" id="closeAccountModalBtn" aria-label="Close account settings modal">✕</button>
+      <div class="eyebrow-row" style="margin-bottom:10px;">
+        <span class="hanko-seal">鍵</span>
+        <div class="eyebrow-label">ACCOUNT &amp; SECURITY</div>
+      </div>
+      <h2 id="accountModalTitle" style="margin:0 0 12px; font-family:var(--serif); font-size:28px; line-height:1.05; color:var(--ink-strong);">Account Settings</h2>
+
+      <div class="account-profile-banner" id="accountProfileBanner">
+        <div class="account-avatar-lg" id="accountModalAvatar">OP</div>
+        <div class="account-profile-meta">
+          <div class="account-profile-name" id="accountModalName">Operator</div>
+          <div class="account-profile-email" id="accountModalEmail">user@example.com</div>
+        </div>
+        <span class="pill pill-low" id="accountProviderBadge">LOCAL</span>
+      </div>
+
+      <div class="auth-alert" id="accountModalError" role="alert"></div>
+      <div class="auth-alert auth-alert-success" id="accountModalSuccess" role="status"></div>
+
+      <!-- Change Password Form (Users with existing local password) -->
+      <section id="changePasswordSection" aria-labelledby="changePasswordHeading">
+        <h3 id="changePasswordHeading" style="margin:0 0 10px; font-family:var(--serif); font-size:22px; color:var(--ink-strong);">Change Password</h3>
+        <form id="changePasswordForm">
+          <div class="form-field">
+            <label class="form-label" for="currentPasswordInput">Current Password</label>
+            <div class="password-field-wrap">
+              <input type="password" id="currentPasswordInput" class="input-field" placeholder="Enter current password" autocomplete="current-password" required>
+              <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="currentPasswordInput" aria-label="Show password" aria-pressed="false">
+                <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="newPasswordInput">New Password (min 8 chars, letters &amp; numbers)</label>
+            <div class="password-field-wrap">
+              <input type="password" id="newPasswordInput" class="input-field" placeholder="Enter new strong password" minlength="8" autocomplete="new-password" required>
+              <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="newPasswordInput" aria-label="Show password" aria-pressed="false">
+                <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="confirmNewPasswordInput">Confirm New Password</label>
+            <div class="password-field-wrap">
+              <input type="password" id="confirmNewPasswordInput" class="input-field" placeholder="Re-enter new password" minlength="8" autocomplete="new-password" required>
+              <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="confirmNewPasswordInput" aria-label="Show password" aria-pressed="false">
+                <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" id="cancelChangePasswordBtn" class="btn btn-paper btn-sm">Cancel</button>
+            <button type="submit" id="savePasswordBtn" class="btn btn-vermillion btn-sm">Save Changes</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Set Password Section (Google-only accounts without a local password) -->
+      <section id="setPasswordSection" aria-labelledby="setPasswordHeading" hidden>
+        <h3 id="setPasswordHeading" style="margin:0 0 8px; font-family:var(--serif); font-size:22px; color:var(--ink-strong);">Set Password</h3>
+        <p style="margin:0 0 12px; font-size:12.5px; color:var(--ink-soft); line-height:1.5;">
+          Your account uses Google Sign-In with no local password yet. Setting one keeps Google Sign-In working while letting you sign in with email and password too.
+        </p>
+
+        <div id="setPasswordReauthBox" class="account-reauth-box" hidden>
+          <div style="margin-bottom:8px;">Verify your identity with Google before creating a local password.</div>
+          <a href="/api/auth/google?intent=reauth" id="googleReauthBtn" class="btn btn-dark btn-sm">Verify Identity with Google</a>
+        </div>
+
+        <form id="setPasswordForm" hidden>
+          <div class="form-field">
+            <label class="form-label" for="setNewPasswordInput">New Password (min 8 chars, letters &amp; numbers)</label>
+            <div class="password-field-wrap">
+              <input type="password" id="setNewPasswordInput" class="input-field" placeholder="Create a strong password" minlength="8" autocomplete="new-password" required>
+              <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="setNewPasswordInput" aria-label="Show password" aria-pressed="false">
+                <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="setConfirmPasswordInput">Confirm New Password</label>
+            <div class="password-field-wrap">
+              <input type="password" id="setConfirmPasswordInput" class="input-field" placeholder="Re-enter new password" minlength="8" autocomplete="new-password" required>
+              <button type="button" class="password-toggle-btn" data-password-toggle aria-controls="setConfirmPasswordInput" aria-label="Show password" aria-pressed="false">
+                <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon-eye-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.8 10.8 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" id="cancelSetPasswordBtn" class="btn btn-paper btn-sm">Cancel</button>
+            <button type="submit" id="saveSetPasswordBtn" class="btn btn-vermillion btn-sm">Set Password</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
 
   <!-- Delete Project Confirmation Modal -->
   <div class="modal-backdrop" id="deleteProjectModal" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" aria-describedby="deleteModalDesc" hidden>
@@ -268,6 +442,8 @@
   </div>
 
   <script src="assets/scene.js"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/passwordToggle.js"></script>
   <script src="assets/dashboard.js"></script>
 </body>
 </html>

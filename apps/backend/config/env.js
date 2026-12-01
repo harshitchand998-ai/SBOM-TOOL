@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parsePostgresUrl, resolveDatabaseSslSetting } from './database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,6 +83,77 @@ function parsePositiveInt(rawValue, fieldName, min, max, fallback) {
   return val;
 }
 
+function parseOptionalHttpOrigin(rawValue, fieldName) {
+  if (rawValue === undefined || rawValue === null) return null;
+  const trimmed = String(rawValue).trim();
+  if (!trimmed) return null;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid ${fieldName} configuration: must be a valid http:// or https:// URL.`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Invalid ${fieldName} configuration: must use http:// or https://.`);
+  }
+  return parsed.origin;
+}
+
+function parseAllowedOriginsList(rawValue) {
+  if (!rawValue) return [];
+  const items = Array.isArray(rawValue)
+    ? rawValue
+    : String(rawValue).split(',');
+  const origins = [];
+  for (const item of items) {
+    const trimmed = String(item || '').trim();
+    if (!trimmed) continue;
+    if (trimmed === '*') {
+      throw new Error('Wildcard "*" is not permitted in CORS_ALLOWED_ORIGINS when credentialed sessions are enabled.');
+    }
+    const origin = parseOptionalHttpOrigin(trimmed, 'CORS_ALLOWED_ORIGINS');
+    if (origin && !origins.includes(origin.toLowerCase())) {
+      origins.push(origin.toLowerCase());
+    }
+  }
+  return origins;
+}
+
+function parseTrustProxy(rawValue, isProduction) {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return isProduction ? 1 : false;
+  }
+  if (typeof rawValue === 'boolean' || typeof rawValue === 'number') {
+    return rawValue;
+  }
+  const normalized = String(rawValue).trim().toLowerCase();
+  if (normalized === 'false' || normalized === '0') return false;
+  if (normalized === 'true') return 1;
+  if (/^\d+$/.test(normalized)) {
+    const hops = Number(normalized);
+    if (hops >= 0 && hops <= 10) return hops;
+  }
+  if (normalized === 'loopback' || normalized === 'linklocal' || normalized === 'uniquelocal') {
+    return normalized;
+  }
+  throw new Error(`Invalid TRUST_PROXY configuration: "${rawValue}".`);
+}
+
+function parseCookieSameSite(rawValue, cookieSecure) {
+  const trimmed = rawValue === undefined || rawValue === null ? '' : String(rawValue).trim();
+  if (!trimmed) return 'Lax';
+  const normalized = trimmed.toLowerCase();
+  if (normalized === 'lax') return 'Lax';
+  if (normalized === 'strict') return 'Strict';
+  if (normalized === 'none') {
+    if (!cookieSecure) {
+      throw new Error('COOKIE_SAME_SITE=None requires HTTPS/Secure cookies (production or COOKIE_SECURE=true).');
+    }
+    return 'None';
+  }
+  throw new Error(`Invalid COOKIE_SAME_SITE configuration: "${rawValue}". Expected Lax, Strict, or None.`);
+}
+
 /**
  * Resolves and validates runtime backend configuration for PostgreSQL, auth, and uploads.
  *
@@ -96,7 +169,8 @@ export function loadConfig(overrides = {}) {
   const isProduction = nodeEnv === 'production';
 
   const port = parsePositiveInt(overrides.port ?? process.env.PORT, 'PORT', 0, 65535, 3000);
-  const host = String(overrides.host ?? process.env.HOST ?? '127.0.0.1').trim() || '127.0.0.1';
+  const defaultHost = isProduction ? '0.0.0.0' : '127.0.0.1';
+  const host = String(overrides.host ?? process.env.HOST ?? defaultHost).trim() || defaultHost;
 
   const rawDatabaseUrl = overrides.databaseUrl ?? process.env.DATABASE_URL ?? '';
   const databaseUrl = typeof rawDatabaseUrl === 'string' ? rawDatabaseUrl.trim() : '';
@@ -106,9 +180,56 @@ export function loadConfig(overrides = {}) {
     );
   }
 
+  const { parsedUrl: parsedDb } = parsePostgresUrl(databaseUrl, 'DATABASE_URL');
+
+  const rawDirectDatabaseUrl = overrides.directDatabaseUrl ?? process.env.DIRECT_DATABASE_URL ?? '';
+  const directDatabaseUrl = typeof rawDirectDatabaseUrl === 'string' ? rawDirectDatabaseUrl.trim() : '';
+  if (directDatabaseUrl) {
+    parsePostgresUrl(directDatabaseUrl, 'DIRECT_DATABASE_URL');
+  }
+
   const dbPoolMax = parsePositiveInt(overrides.dbPoolMax ?? process.env.DB_POOL_MAX, 'DB_POOL_MAX', 1, 100, 10);
   const rawDbSsl = String(overrides.dbSsl ?? process.env.DB_SSL ?? '').trim().toLowerCase();
-  const dbSsl = overrides.dbSsl === true || rawDbSsl === 'true' || rawDbSsl === '1';
+  const explicitDbSsl =
+    overrides.dbSsl === true || rawDbSsl === 'true' || rawDbSsl === '1'
+      ? true
+      : overrides.dbSsl === false || rawDbSsl === 'false' || rawDbSsl === '0'
+        ? false
+        : undefined;
+  const rawDbReject = String(
+    overrides.dbSslRejectUnauthorized ?? process.env.DB_SSL_REJECT_UNAUTHORIZED ?? 'true'
+  ).trim().toLowerCase();
+  const explicitDbReject = overrides.dbSslRejectUnauthorized === false
+    ? false
+    : rawDbReject === 'false' || rawDbReject === '0'
+      ? false
+      : true;
+  const { sslEnabled: dbSsl, rejectUnauthorized: dbSslRejectUnauthorized } = resolveDatabaseSslSetting(
+    parsedDb,
+    explicitDbSsl,
+    explicitDbReject
+  );
+  const dbStatementTimeoutMs = parsePositiveInt(
+    overrides.dbStatementTimeoutMs ?? process.env.DB_STATEMENT_TIMEOUT_MS,
+    'DB_STATEMENT_TIMEOUT_MS',
+    1000,
+    600_000,
+    30_000
+  );
+  const dbConnectionTimeoutMs = parsePositiveInt(
+    overrides.dbConnectionTimeoutMs ?? process.env.DB_CONNECTION_TIMEOUT_MS,
+    'DB_CONNECTION_TIMEOUT_MS',
+    1000,
+    120_000,
+    15_000
+  );
+  const dbIdleTimeoutMs = parsePositiveInt(
+    overrides.dbIdleTimeoutMs ?? process.env.DB_IDLE_TIMEOUT_MS,
+    'DB_IDLE_TIMEOUT_MS',
+    1000,
+    300_000,
+    30_000
+  );
 
   const rawTtl = overrides.sessionTtlHours ?? process.env.SESSION_TTL_HOURS ?? '24';
   const sessionTtlHours = Number(rawTtl);
@@ -177,29 +298,86 @@ export function loadConfig(overrides = {}) {
     3
   );
 
-  const appOrigin = overrides.appOrigin ?? process.env.APP_ORIGIN ?? null;
-  const cookieSecure = overrides.cookieSecure ?? isProduction;
+  const appOrigin = parseOptionalHttpOrigin(overrides.appOrigin ?? process.env.APP_ORIGIN, 'APP_ORIGIN');
+  const frontendUrl = parseOptionalHttpOrigin(overrides.frontendUrl ?? process.env.FRONTEND_URL, 'FRONTEND_URL');
+  const corsAllowedOrigins = parseAllowedOriginsList(overrides.corsAllowedOrigins ?? process.env.CORS_ALLOWED_ORIGINS);
+  const trustedOrigins = Array.from(new Set([
+    ...(appOrigin ? [appOrigin.toLowerCase()] : []),
+    ...(frontendUrl ? [frontendUrl.toLowerCase()] : []),
+    ...corsAllowedOrigins,
+  ]));
+
+  const rawCookieSecure = overrides.cookieSecure ?? process.env.COOKIE_SECURE;
+  const cookieSecure = rawCookieSecure === true ||
+    String(rawCookieSecure ?? '').trim().toLowerCase() === 'true' ||
+    (rawCookieSecure === undefined && isProduction);
+  const cookieSameSite = parseCookieSameSite(
+    overrides.cookieSameSite ?? process.env.COOKIE_SAME_SITE,
+    cookieSecure
+  );
+  const trustProxy = parseTrustProxy(overrides.trustProxy ?? process.env.TRUST_PROXY, isProduction);
+  const shutdownTimeoutMs = parsePositiveInt(
+    overrides.shutdownTimeoutMs ?? process.env.SHUTDOWN_TIMEOUT_MS,
+    'SHUTDOWN_TIMEOUT_MS',
+    1000,
+    120_000,
+    15_000
+  );
+  const rawTempDir = String(overrides.uploadTempDir ?? process.env.UPLOAD_TEMP_DIR ?? '').trim();
+  const uploadTempDir = rawTempDir ? path.resolve(rawTempDir) : os.tmpdir();
+
+  const googleClientId = String(overrides.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? '').trim();
+  const googleClientSecret = String(overrides.googleClientSecret ?? process.env.GOOGLE_CLIENT_SECRET ?? '').trim();
+  const googleCallbackUrl = String(overrides.googleCallbackUrl ?? process.env.GOOGLE_CALLBACK_URL ?? '').trim();
+
+  if (googleCallbackUrl) {
+    let parsedCallback;
+    try {
+      parsedCallback = new URL(googleCallbackUrl);
+    } catch {
+      throw new Error('Invalid GOOGLE_CALLBACK_URL configuration: must be a valid HTTP/HTTPS URL.');
+    }
+    if (parsedCallback.protocol !== 'http:' && parsedCallback.protocol !== 'https:') {
+      throw new Error('Invalid GOOGLE_CALLBACK_URL configuration: must use http:// or https://.');
+    }
+  }
 
   return Object.freeze({
     nodeEnv,
     isProduction,
     port,
     host,
+    trustProxy,
+    shutdownTimeoutMs,
     databaseUrl,
+    directDatabaseUrl: directDatabaseUrl || null,
     dbPoolMax,
     dbSsl,
+    dbSslRejectUnauthorized,
+    dbStatementTimeoutMs,
+    dbConnectionTimeoutMs,
+    dbIdleTimeoutMs,
     sessionSecret,
     sessionTtlHours,
     sessionTtlMs: Math.round(sessionTtlHours * 60 * 60 * 1000),
     maxUploadSizeMb,
     maxUploadBytes: maxUploadSizeMb * 1024 * 1024,
     maxUploadFiles,
+    uploadTempDir,
     scanTimeoutMs,
     osvTimeoutMs,
     osvMaxRetries,
-    appOrigin: appOrigin ? String(appOrigin).trim() : null,
+    appOrigin,
+    frontendUrl,
+    corsAllowedOrigins: Object.freeze(corsAllowedOrigins),
+    trustedOrigins: Object.freeze(trustedOrigins),
     cookieName: 'sbom_session',
     cookieSecure: Boolean(cookieSecure),
+    cookieSameSite,
+    googleClientId: googleClientId || null,
+    googleClientSecret: googleClientSecret || null,
+    googleCallbackUrl: googleCallbackUrl || null,
+    googleOAuthEnabled: Boolean(googleClientId && googleClientSecret && googleCallbackUrl),
     projectRoot: PROJECT_ROOT,
     frontendDir: path.join(PROJECT_ROOT, 'apps', 'frontend'),
   });
